@@ -5737,7 +5737,7 @@ function liveBoxFromQty(tr){
 }
 
 
-let _rq=0, _rjobs=null, _rqRAF=false;
+let _rq=0, _rjobs=null, _rqRAF=false, _imeComposing=false;   /* _imeComposing: 输入法组合期暂停重算（WPS 式流畅，2026-11-30） */
 
 function flushRefresh(){
 
@@ -5763,6 +5763,12 @@ function scheduleRefresh(){
 
   }
 
+  /* ★ 2026-11-30 WPS 式流畅：中文输入法组合期（打拼音、选候选字）暂停重算。
+     浏览器在 composition 期间每敲一个字母都派发 input，原来每次都跑全表 recalc + 读 scrollHeight
+     强制重排，慢机/300 行下就是「打字卡」。打字过程只攒任务，选完字 compositionend 时统一刷一次。
+     显示结果完全一致：只是把中间态的多次重算合并成选字后的一次。 */
+  if(_imeComposing) return;
+
   if(_rq) return;
 
   if(typeof requestAnimationFrame==="function"){ _rqRAF=true; _rq=requestAnimationFrame(flushRefresh); }
@@ -5770,6 +5776,19 @@ function scheduleRefresh(){
   else { _rqRAF=false; _rq=setTimeout(flushRefresh, 16); }
 
 }
+
+/* ★ 2026-11-30 输入法组合期监听：组合期间 _imeComposing=true，scheduleRefresh 只攒任务不跑；
+   选完字（compositionend）统一 flushRefresh 一次——和 WPS 一样，拼音上屏前不做无谓的重排。 */
+document.addEventListener("compositionstart", ()=>{ _imeComposing=true; }, true);
+document.addEventListener("compositionend", ()=>{
+  _imeComposing=false;
+  /* 组合期 scheduleRefresh 只攒任务、没排 rAF（_rq=0），此时直接调 flushRefresh 会被 !_rq 挡掉。
+     所以这里重新排一帧，让攒下的重算/测高/保存走正常合批路径一次性做掉。 */
+  if(_rjobs && !_rq){
+    if(typeof requestAnimationFrame==="function"){ _rqRAF=true; _rq=requestAnimationFrame(flushRefresh); }
+    else { _rqRAF=false; _rq=setTimeout(flushRefresh, 16); }
+  }
+}, true);
 
 // ===================== 误删撤回 + WPS 式单元格导航 =====================
 
