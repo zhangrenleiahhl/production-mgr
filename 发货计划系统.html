@@ -3569,7 +3569,7 @@ function applyDb(row, r){
 
 //   内部看板给老单实时补物流也调同一份，免得两个页面算出不同答案。
 
-function logisticsForCustomer(customer){
+function logisticsForCustomer(customer, idx){
 
   const c=(customer||"").trim();
 
@@ -3579,7 +3579,7 @@ function logisticsForCustomer(customer){
 
   if(!L || !L.logisticsIndex) return "";       // SLB 是后面才 const 的，早调会踩 TDZ
 
-  return L.logisticsOf(c, L.logisticsIndex(DB));
+  return L.logisticsOf(c, idx || L.logisticsIndex(DB));   // ★ 2026-11-30：可复用预建索引，全表同步时只建一次
 
 }
 
@@ -3593,7 +3593,7 @@ function logisticsForCustomer(customer){
 
 //          ③ 查不到 → 保持原样（**绝不清空**：宁可不带，也不能把人工/历史值抹成空）
 
-function ensureLogistics(tr){
+function ensureLogistics(tr, idx){
 
   const lgInp=tr && tr.querySelector && tr.querySelector('[data-f="logistics"]');
 
@@ -3605,9 +3605,9 @@ function ensureLogistics(tr){
 
   const model=(tr.querySelector('[data-f="model"]')||{}).value||"";
 
-  let lg=logisticsForCustomer(cust);
+  let lg=logisticsForCustomer(cust, idx);
 
-  if(!lg) lg=logisticsForRow(cust, model);   // 名字写法对不上 → 按型号认人
+  if(!lg) lg=logisticsForRow(cust, model, idx);   // 名字写法对不上 → 按型号认人
 
   if(!lg || String(lgInp.value==null?"":lgInp.value).trim()===lg) return false;
 
@@ -3625,7 +3625,12 @@ function syncLogisticsAll(){
 
   try{
 
-    [...$("tbody").children].filter(isDataRow).forEach(tr=>{ if(ensureLogistics(tr)) n++; });
+    /* ★ 2026-11-30 性能：原来每行 ensureLogistics 都各自 logisticsIndex(DB) 全库重建索引，
+       300 行 × 几千条物料库 = 1.7 秒卡顿。这里预建一次传给每行，结果完全一致、只建一次。 */
+    const L=window.ScanLib;
+    const idx=(L && L.logisticsIndex && DB.length) ? L.logisticsIndex(DB) : null;
+
+    [...$("tbody").children].filter(isDataRow).forEach(tr=>{ if(ensureLogistics(tr, idx)) n++; });
 
   }catch(e){}
 
@@ -3635,7 +3640,7 @@ function syncLogisticsAll(){
 
 // 客户名在库里对不上时，用「型号」认人（该型号在库里只挂一个客户）—— 取代码就是这么认的
 
-function logisticsForRow(customer, model){
+function logisticsForRow(customer, model, idx){
 
   const L=window.ScanLib;
 
@@ -3643,7 +3648,7 @@ function logisticsForRow(customer, model){
 
   if(!L || !L.logisticsIndex || !L.logisticsOfRow || !md) return "";
 
-  return L.logisticsOfRow({customer:customer||"", models:[md]}, L.logisticsIndex(DB));
+  return L.logisticsOfRow({customer:customer||"", models:[md]}, idx || L.logisticsIndex(DB));   // ★ 复用预建索引
 
 }
 
@@ -4659,7 +4664,7 @@ function addRow(data={}, refRow=null, beforeRow=null, skipRefresh=false){
     gCellUndoHook(ta);
 
 
-    ta.addEventListener("input", ()=>{ _fitActiveTa=ta; scheduleRefresh(fitActiveTextarea, recalcLite, scheduleMerge, saveDraft); });
+    ta.addEventListener("input", ()=>{ scheduleFitActive(ta); scheduleRefresh(recalcLite, scheduleMerge, saveDraft); });   // ★ 2026-11-30：测高改停手防抖，打字时不逐字母强制重排
 
   });
 
@@ -5679,7 +5684,7 @@ function fitTextareas(force, only){
 
    同步 input handler 只剩改值；显示结果完全一致（只晚一帧调整框高）。 */
 
-let _fitActiveTa=null;
+let _fitActiveTa=null, _fitActiveTimer=0;
 
 function fitActiveTextarea(){
 
@@ -5687,6 +5692,18 @@ function fitActiveTextarea(){
 
   if(ta && ta.isConnected) fitTextarea(ta);
 
+}
+
+/* ★ 2026-11-30 打字流畅：测高/缩字号是「读 scrollHeight 强制重排」的重活（300行下单个中文长文本格 83ms），
+   逐字母跑就是卡顿主因。改成停手 180ms 后才测一次；输入法组合期即使到点也不测，等 compositionend 再排。 */
+function scheduleFitActive(ta){
+  _fitActiveTa=ta;
+  clearTimeout(_fitActiveTimer);
+  _fitActiveTimer=setTimeout(()=>{
+    _fitActiveTimer=0;
+    if(_imeComposing) return;
+    fitActiveTextarea();
+  }, 180);
 }
 
 /* ★ 打字期间不重建合并单元格：mergeCustomerCells 每次把 150 行 × 3 格的
@@ -5700,6 +5717,8 @@ var _mergeT=0, _mergePending=false;
 function scheduleMerge(){
 
   _mergePending=true;
+
+  if(_imeComposing) return;   // ★ 2026-11-30：输入法组合期不排合并定时器，等 compositionend 统一排（300行下每次合并 227ms）
 
   clearTimeout(_mergeT);
 
@@ -5782,12 +5801,14 @@ function scheduleRefresh(){
 document.addEventListener("compositionstart", ()=>{ _imeComposing=true; }, true);
 document.addEventListener("compositionend", ()=>{
   _imeComposing=false;
+  if(_fitActiveTa){ clearTimeout(_fitActiveTimer); _fitActiveTimer=setTimeout(()=>{ _fitActiveTimer=0; fitActiveTextarea(); }, 30); }   // 组合结束补一次测高
   /* 组合期 scheduleRefresh 只攒任务、没排 rAF（_rq=0），此时直接调 flushRefresh 会被 !_rq 挡掉。
      所以这里重新排一帧，让攒下的重算/测高/保存走正常合批路径一次性做掉。 */
   if(_rjobs && !_rq){
     if(typeof requestAnimationFrame==="function"){ _rqRAF=true; _rq=requestAnimationFrame(flushRefresh); }
     else { _rqRAF=false; _rq=setTimeout(flushRefresh, 16); }
   }
+  if(typeof _mergePending!=="undefined" && _mergePending){ clearTimeout(_mergeT); _mergeT=setTimeout(function(){ _mergeT=0; if(_mergePending){ _mergePending=false; mergeCustomerCells(); } }, 60); }   // 组合结束后补一次合并
 }, true);
 
 // ===================== 误删撤回 + WPS 式单元格导航 =====================
