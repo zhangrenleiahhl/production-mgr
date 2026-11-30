@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261130b";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261130c";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -3370,12 +3370,15 @@ let acEl=null, acList=[], acActive=-1, acRow=null, acTyped=false, acSnap=null, l
 
 function closeAC(){ if(acEl){ acEl.remove(); acEl=null; } acList=[]; acActive=-1; acTyped=false; }
 
-/* ★ 2026-11-30：型号待选列表智能定位。原来固定往下弹（rect.bottom+4），
-   在表格底部输入时列表超出屏幕底边被截断、显示不全。改为：下方空间不够时翻到输入框上方，
-   并保证左右/上下都不超出视口（position:fixed 用视口坐标）。 */
+/* ★ 2026-11-30：型号待选列表智能定位。
+   ① 原来是固定往下弹（rect.bottom+4），在表格底部输入时列表超出屏幕底边被截断；
+   ② 后来加了「下方不够才上翻」，但在表格中部输入仍往下弹，盖住下面几行待编辑的编辑框。
+   ★ 现在改为「上翻优先」：列表默认显示在输入框上方，绝不挡住下方待编辑单元格；
+     上方空间不够时先把页面向下滚一点腾出空间（表格还有下方内容时可行），仍不够才向下弹，
+     并保证左右/上下都不超出视口（position:fixed 用视口坐标）。 */
 function placeAC(input){
   if(!acEl || !input) return;
-  const rect=input.getBoundingClientRect();
+  let rect=input.getBoundingClientRect();
   const vw=window.innerWidth, vh=window.innerHeight;
   const w=Math.max(rect.width, 340);
   const h=acEl.offsetHeight || 0;
@@ -3383,11 +3386,32 @@ function placeAC(input){
   let left=rect.left;
   if(left+w>vw-edge) left=Math.max(edge, vw-edge-w);
   if(left<edge) left=edge;
-  let top=rect.bottom+gap;
-  if(h && top+h>vh-edge && rect.top-gap-h>edge){
-    top=rect.top-gap-h;
-  } else if(h && top+h>vh-edge){
-    top=Math.max(edge, vh-edge-h);
+
+  let top;
+  if(h && rect.top-gap-h >= edge){
+    // 上方放得下 → 直接上翻，不挡下面任何编辑框
+    top = rect.top-gap-h;
+  } else if(h){
+    // 上方不够 → 试着把页面「向上」滚一点（输入框随内容下移），腾出上方空间。
+    // 注意方向：scrollTop 减小 = 内容下移 = 输入框 rect.top 变大 = 上方空间变大；反过来只会更挤。
+    const need = h+gap+edge-rect.top;
+    try{
+      const sc = document.scrollingElement || document.documentElement;
+      const canScrollUp = Math.max(0, sc.scrollTop);
+      if(need>0 && canScrollUp>0){
+        sc.scrollTop -= Math.min(need, canScrollUp);
+        rect = input.getBoundingClientRect();   // 滚动后重算位置
+      }
+    }catch(e){}
+    if(rect.top-gap-h >= edge){
+      top = rect.top-gap-h;
+    } else {
+      // 实在腾不出上方空间（输入框已在页面底部且无法再滚）→ 向下弹并贴边保证完整可见
+      top = rect.bottom+gap;
+      if(top+h > vh-edge) top = Math.max(edge, vh-edge-h);
+    }
+  } else {
+    top = rect.bottom+gap;
   }
   acEl.style.left=left+"px"; acEl.style.top=top+"px"; acEl.style.width=w+"px";
 }
