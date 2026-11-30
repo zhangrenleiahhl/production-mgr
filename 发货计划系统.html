@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261130a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261130b";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -1974,6 +1974,24 @@ function unpackArchive(arr){
 function archiveStr(arr){ try{ return JSON.stringify(packArchive(arr)); }catch(e){ return JSON.stringify(arr); } }
 function loadArchive(){ try{ return unpackArchive(JSON.parse(localStorage.getItem(LS_ARCHIVE)) || []); }catch(e){ return []; } }
 
+// ★ 归档区「本地热缓存」上限（2026-11-30 存储满根治）：
+//   归档是历史发布记录 + 删除留档，云端有「只增不减」护栏（最多 600 条）永久保全，
+//   数据急救.html / 看板都从云端读全量 → 本地只需留最近若干条即可，删的是本地副本，历史一条不丢。
+//   本地每条约 3.6K，500 条≈1.8M（占满 35% 额度）；裁到 80 条≈290K，一次释放约 1.5M。
+const LOCAL_ARCHIVE_KEEP = 80;
+
+// 统一的「本地归档写入」：先按 id 倒序保留最近 LOCAL_ARCHIVE_KEEP 条再写本地。
+// 所有写本地归档的路径都走这里，保证本地永远是热缓存；推云端仍用未裁剪的全量数组。
+function setLocalArchive(arr){
+  if(!Array.isArray(arr)) return false;
+  // ★ 必须按 id 倒序取「最新」的 N 条：archiveRecs 把新记录 append 在末尾，
+  //   直接 slice(0,N) 会留下最老的、把刚归档的新记录全裁掉（测试抓到）。
+  const keep = arr.length > LOCAL_ARCHIVE_KEEP
+    ? arr.slice().sort((x,y)=>((Number(y&&y.id)||0)-(Number(x&&x.id)||0))).slice(0, LOCAL_ARCHIVE_KEEP)
+    : arr;
+  return safeSet(LS_ARCHIVE, archiveStr(keep));
+}
+
 function archiveRecs(recs){   // 超出上限的老记录转入归档区（归档区最多 500 条），避免"静默丢数据"
 
   if(!recs || !recs.length) return;
@@ -1984,7 +2002,7 @@ function archiveRecs(recs){   // 超出上限的老记录转入归档区（归�
 
   //   改走 safeSet（quiet：提示信息自己给，更具体），失败必须让用户看见。
 
-  const ok = safeSet(LS_ARCHIVE, archiveStr(a.slice(-500)), true);
+  const ok = setLocalArchive(a);   // ★ 本地只留最近 80 条热缓存（云端全量由 syncArchive 保住）
 
   if(!ok){
 
@@ -2170,8 +2188,9 @@ function syncArchive(){
 
     const outStr = archiveStr(out);
 
-    let mineStr = ""; try{ mineStr = localStorage.getItem(LS_ARCHIVE) || ""; }catch(e){}
-    if(outStr !== mineStr) safeSet(LS_ARCHIVE, outStr);
+    // ★ 写本地只留最近 80 条（热缓存，省空间）；推云端仍用完整 out（全量历史不被裁）。
+    //   out 已按 id 倒序（最新在前），setLocalArchive 内部再裁一次，幂等。
+    setLocalArchive(out);
 
     if(!got) return false;                        // 没拉到 → 只写本机，不推（避免冲掉云端更全的归档）
 
@@ -2968,6 +2987,21 @@ function autoConvergeStore(pct){
 
   let freed = slimStoreBaks();
 
+  // ★ 归档区热缓存裁剪（最大头）：本地归档经 syncArchive 并集后一定是云端的子集，
+  //   裁掉的是本地重复副本，云端永久保留全量，数据急救可从云端找回 → 不丢一条历史。
+  try{
+    const rawArch = localStorage.getItem(LS_ARCHIVE);
+    if(rawArch){
+      const arr = JSON.parse(rawArch);
+      if(Array.isArray(arr) && arr.length > LOCAL_ARCHIVE_KEEP){
+        const before = rawArch.length;
+        const keep = arr.slice().sort((x,y)=>((Number(y&&y.id)||0)-(Number(x&&x.id)||0))).slice(0, LOCAL_ARCHIVE_KEEP);
+        const after = archiveStr(keep).length;
+        if(after < before){ safeSet(LS_ARCHIVE, archiveStr(keep)); freed += (before-after); }
+      }
+    }
+  }catch(e){}
+
   try{
 
     const list = getSnapshots();
@@ -3006,9 +3040,9 @@ function deepCleanStore(){
 
   const fe = foreignEntries();
 
-  const msg = freed>0 ? ("已自动释放 "+storeSizeText(freed)+" 字符") : "";
+  const msg = freed>0 ? ("已自动瘦身，释放 "+storeSizeText(freed)+" 字符；历史归档完整保留在云端，可在「数据急救」找回") : "";
 
-  if(!fe.length){ try{ toast(msg ? (msg+"，本机存储已很干净") : "本机存储已很干净，没有可清理的项"); }catch(e){} return; }
+  if(!fe.length){ try{ toast(msg ? (msg+"，本机已无其它可清理项") : "本机存储已很干净，没有可清理的项"); }catch(e){} return; }
 
   try{ if(msg) toast(msg); }catch(e){}
 
@@ -3038,9 +3072,12 @@ function updateStorageMeter(){
       if(rawArch){
         const arr = JSON.parse(rawArch);
         if(Array.isArray(arr)){
-          const slim = archiveStr(arr);
-          if(slim.length < rawArch.length && JSON.parse(slim).length === arr.length){
-            localStorage.setItem(LS_ARCHIVE, slim);
+          // ★ 首次进页面就按热缓存裁剪（本地留最近 80 条；云端全量由 syncArchive 保住，历史不丢）
+          const sorted = arr.slice().sort((x,y)=>((Number(y&&y.id)||0)-(Number(x&&x.id)||0)));
+          const keep = sorted.slice(0, LOCAL_ARCHIVE_KEEP);
+          const slim = archiveStr(keep);
+          if(slim.length < rawArch.length){
+            safeSet(LS_ARCHIVE, slim);
             invalidateStoreCache(); r = storageBreakdown();
           }
         }
@@ -3085,9 +3122,9 @@ function updateStorageMeter(){
 
       .map(o=>`<div class="li"><span>${STORE_LABELS[o.k]||FOREIGN_LABELS[o.k]||(isRedundantKey(o.k)?redundantLabelOf(o.k):esc(o.k))}${isOwnKey(o.k)?"":`<span class="tagf">${isRedundantKey(o.k)?"留底":"外来"}</span>`}</span><b>${fmt(o.n)} 字符 · ${(o.n/r.limit*100).toFixed(1)}%</b></div>`).join("");
 
-    const tip = pct>=85 ? "已接近上限，请立即导出备份并清理无用记录"
+    const tip = pct>=85 ? "已自动收缩归档区（历史归档在云端，可到「数据急救」找回）；仍偏高，建议导出备份"
 
-              : pct>=60 ? "占用偏高，建议导出备份并清理"
+              : pct>=60 ? "占用偏高，归档已自动瘦身，历史在云端可找回"
 
               : "空间充足，可放心使用";
 
