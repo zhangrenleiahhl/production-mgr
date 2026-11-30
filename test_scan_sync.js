@@ -39,9 +39,11 @@ ok(/if \(SL\.verWatch\) SL\.verWatch\(\{ field: "scan", pageVer: APP_VER \}\);/.
 ok(!/skip:\s*\(\)\s*=>\s*isPending/.test(S), '源码里不再有 skip=isPending 阻止重载');
 
 console.log('\n=== ⑤ 版本联动 ===');
-ok(/const APP_VER = "20261130a"/.test(S), '扫码页 APP_VER = 20261130a');
+const _mScanVer = S.match(/const APP_VER = "([0-9a-z]+)"/);
+ok(_mScanVer && _mScanVer[1] >= '20261130a', '扫码页 APP_VER 不低于 20261130a（实际 ' + (_mScanVer && _mScanVer[1]) + '）');
 const ver = JSON.parse(fs.readFileSync('D:/桌面/生产管理客户端/ver.json', 'utf8'));
-ok(ver.scan === '20261130a', 'ver.json.scan = 20261130a（与 APP_VER 一致）');
+ok(ver.scan >= '20261130a' && _mScanVer && ver.scan === _mScanVer[1],
+   'ver.json.scan 不低于 20261130a 且与扫码页 APP_VER 一致（实际 ' + ver.scan + '）');
 
 console.log('\n=== ⑥ 语法完整性 ===');
 const blocks = (S.match(/<script(?![^>]*\bsrc=)[^>]*>/g) || []).length;
