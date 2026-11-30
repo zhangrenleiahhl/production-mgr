@@ -44,6 +44,48 @@ window.CloudSync = (function () {
     });
   }
 
+  // ★★ 网络请求硬超时（2026-11-30，根治"手机点了货好、大屏一个多小时没反应"）
+  //   背景：手机在弱网/切网/信号盲区时，fetch 可能长时间挂起不返回也不报错。
+  //   以前 push() 里的两次网络请求（先拉云端做合并护栏、再 upsert）都没有超时，
+  //   一旦挂住 → push 的 Promise 永远不 settle → 调用方的 pushing 标志永远不复位
+  //   → 后续所有上传都被"正在上传…"挡掉，页面显示的却是"已同步✓"（谎报）。
+  //   现在：所有网络请求统一带超时 + AbortController 真中止，超时按失败处理，
+  //   调用方立刻回到 false → 标记待补传 → 下一轮自动重试。
+  const NET_TIMEOUT_MS = 12000;   // 单次请求超时（12s，弱网下够用又不至于卡死整条链）
+
+  // 给任意 Promise 加一道「绝对到期」兜底：无论里面怎么挂，到点必定 reject。
+  // 用于保护那些内部可能多层嵌套、无法逐层注入 abort 的调用链。
+  function withNetDeadline(fn, ms) {
+    let timer = 0;
+    const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("net-deadline")), ms || NET_TIMEOUT_MS); });
+    return Promise.race([Promise.resolve().then(fn), guard])
+      .catch((e) => ({ ok: false, value: null, reason: "timeout" }))
+      .finally(() => clearTimeout(timer));
+  }
+
+  // 带超时 + 真中止的 fetch 包装。
+  //   ★ 双保险设计（2026-11-30）：
+  //     ① AbortController 真中止 —— 浏览器会真正取消请求，不留悬挂连接（首选路径）；
+  //     ② Promise.race 兜底 —— 万一 abort 不生效（老浏览器/降级环境/某些 polyfill），
+  //        到点仍然必定 reject，绝不让 await 永久挂住。
+  //   只做 ① 是不够的：实测中 abort 在部分环境不触发，await 会继续挂着。
+  function netTimeout(ms) {
+    const ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    let timer = 0;
+    const guard = new Promise((_, rej) => {
+      timer = setTimeout(() => {
+        try { if (ctl) ctl.abort(); } catch (e) {}
+        rej(new Error("net-timeout"));
+      }, ms || NET_TIMEOUT_MS);
+    });
+    return {
+      signal: ctl ? ctl.signal : undefined,
+      // 把 promise 与兜底竞速：无论底层是否响应 abort，到点必定结束
+      race: (p) => Promise.race([Promise.resolve(p), guard]),
+      done: () => clearTimeout(timer)
+    };
+  }
+
   // ★ 单次拉取的"自带结果"（不依赖任何共享状态）
   //   以前用模块级变量 pullErr 记录成败，但页面上同时有多个拉取在跑（60 秒自动校对、
   //   发货员端 30 秒轮询、开机拉取…），A 的失败状态会被 B 的成功覆盖掉。
@@ -53,11 +95,19 @@ window.CloudSync = (function () {
   //   现在每次拉取都返回 {ok, value}，谁的结果就是谁的，不受别人影响。
   async function pullResult(key) {
     if (!ready) return { ok: false, value: null, reason: "offline" };
+    const to = netTimeout();
     try {
-      const { data, error } = await client.from("app_data").select("value").eq("key", key).maybeSingle();
+      let q = client.from("app_data").select("value").eq("key", key).maybeSingle();
+      // ★ 能中止就真中止，避免弱网下请求无限挂着占住连接
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      // ★ race 兜底：abort 万一不生效，到点也必定结束，绝不永久 pending
+      const { data, error } = await to.race(q);
       if (error) return { ok: false, value: null, reason: error.message || "error" };
       return { ok: true, value: data ? data.value : null };    // ok=true 且 value=null ⇒ 云端确实还没有这条
-    } catch (e) { return { ok: false, value: null, reason: String((e && e.message) || e) }; }
+    } catch (e) {
+      const aborted = (e && (e.name === "AbortError" || e.message === "AbortError"));
+      return { ok: false, value: null, reason: aborted ? "timeout" : String((e && e.message) || e) };
+    } finally { to.done(); }
   }
 
   async function pull(key) {
@@ -69,11 +119,15 @@ window.CloudSync = (function () {
      手机弱网下用来判断「数据没变就不拉全文」，省流量省时间。 */
   async function pullStamp(key) {
     if (!ready) return null;
+    const to = netTimeout();
     try {
-      const { data, error } = await client.from("app_data").select("updated_at").eq("key", key).maybeSingle();
+      let q = client.from("app_data").select("updated_at").eq("key", key).maybeSingle();
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      const { data, error } = await to.race(q);
       if (error) return null;
       return data ? (data.updated_at || null) : null;
     } catch (e) { return null; }
+    finally { to.done(); }
   }
 
   // ★ 上传护栏（最后一道防线）
@@ -95,8 +149,10 @@ window.CloudSync = (function () {
     // 绝不能拿空数据把云端清掉 —— 物料库、发布记录都会这么丢。
     const checkEmpty = !g && Array.isArray(value) && value.length === 0;
     if (g || checkEmpty) {
-      const r = await pullResult(key);
-      if (!r.ok) { setStatus("连不上云端，已存本机，稍后自动补传", "warn"); return false; }
+      // ★ pullResult 内部已有 12s 硬超时，这里再加一道更宽的兜底，
+      //   保证「先拉云端合并」这一步永远不会把整个 push 挂死。
+      const r = await withNetDeadline(() => pullResult(key), NET_TIMEOUT_MS + 3000);
+      if (!r || !r.ok) { setStatus("连不上云端，已存本机，稍后自动补传", "warn"); return false; }
       if (r.value !== null) {
         const cloudStr = (typeof r.value === "string") ? r.value : JSON.stringify(r.value);
         if (g) {
@@ -113,13 +169,27 @@ window.CloudSync = (function () {
       }
     }
     setStatus("同步中…", "sync");
+    // ★★ 上传本身也必须带超时（2026-11-30 根治点）：
+    //   以前 upsert 无超时，弱网下这个 await 永远不返回 → push 永不 settle
+    //   → 调用方 pushing 标志永久卡在 true → 后续所有上传都被"正在上传…"挡掉，
+    //   而界面却显示"已同步✓"（现场误以为成功，大屏一个多小时没反应）。
+    //   现在超时就返回 false，调用方立刻回到可重试状态。
+    const to = netTimeout();
     try {
-      const { error } = await client.from("app_data")
+      let q = client.from("app_data")
         .upsert({ key: key, value: value, updated_at: new Date().toISOString() });
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      // ★ race 兜底：abort 不生效时到点也必定结束，push 不会永久挂死
+      const { error } = await to.race(q);
       if (error) { setStatusErr("同步失败", error); return false; }
       setStatus("已同步 ☁", "ok");
       return true;
-    } catch (e) { setStatusErr("同步失败", e); return false; }
+    } catch (e) {
+      const aborted = (e && (e.name === "AbortError" || e.message === "AbortError"));
+      if (aborted) { setStatus("上传超时，已存本机，正在重试", "warn"); return false; }
+      setStatusErr("同步失败", e); return false;
+    }
+    finally { to.done(); }
   }
 
   // 改动后防抖上传（读取当前 localStorage 值）
