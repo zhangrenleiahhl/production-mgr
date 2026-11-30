@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261127a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261130a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -7487,6 +7487,18 @@ function getFoldState(){ try{ return JSON.parse(localStorage.getItem(FOLD_STATE_
 
 function setFoldState(date,collapsed){ const s=getFoldState(); s[date]=collapsed?1:0; localStorage.setItem(FOLD_STATE_KEY,JSON.stringify(s)); }
 
+// ★ 一次性迁移：旧版「折叠当天前」按钮会把当天也写进折叠状态，导致当天数据被藏起来。
+//   这里清掉「当前这一天」的历史折叠记录，让当天回到默认展开；只做一次，不影响用户之后手动折叠其它日期。
+const TODAY_FOLD_FIX_KEY="shipping_today_fold_fix_v1";
+function migrateTodayFoldState(){
+  try{
+    if(localStorage.getItem(TODAY_FOLD_FIX_KEY)) return;
+    const st=getFoldState(), td=realTodayStr();
+    if(st[td]!==undefined){ delete st[td]; localStorage.setItem(FOLD_STATE_KEY,JSON.stringify(st)); }
+    localStorage.setItem(TODAY_FOLD_FIX_KEY,"1");
+  }catch(e){}
+}
+
 function getShowFolded(){ try{ return localStorage.getItem(SHOW_FOLDED_KEY)==="1"; }catch(e){ return false; } }
 
 function setShowFolded(show){ try{ localStorage.setItem(SHOW_FOLDED_KEY, show?"1":"0"); }catch(e){} }
@@ -7595,6 +7607,8 @@ function setCross(inp){
 
 
 function foldByDate(){
+
+  migrateTodayFoldState();   // ★ 清掉旧版「当天前」按钮误写的当天折叠状态（一次性）
 
   // ★ 性能：这段是「改日期 / 筛选 / 加删行」时最重的一环 —— 原来每行要查 2 次
 
@@ -7902,7 +7916,7 @@ function getPastDates(){
 
   });
 
-  return [...set].filter(d=>d<=today).sort();
+  return [...set].filter(d=>d<today).sort();   // ★ 当天不参与「当天前」折叠，保留当天数据
 
 }
 
@@ -7916,7 +7930,7 @@ function allPastCollapsed(){
 
   const today=realTodayStr();
 
-  return dates.every(d=>{ const c=state[d]===undefined?!(d>today):!!state[d]; return !!c; });
+  return dates.every(d=>{ const c=state[d]===undefined?(d<today):!!state[d]; return !!c; });  // 与 foldByDate 默认口径一致
 
 }
 
