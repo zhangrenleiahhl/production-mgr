@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 2000;    // 2026-11-04：0.5s->2s（用户要求统一刷新频率；render 有指纹守卫，内容没变不重绘，戳没变只查戳不费流量）
 let pullingProg = false;  // ★ 2s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261112c";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261130a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -932,7 +932,13 @@ async function saveProg(msg){
 
   if (ok){ setSync("已同步 ✓ " + new Date().toLocaleTimeString("zh-CN", { hour12: false }), "ok"); tip(msg); }
 
-  else { setSync("同步失败 · 已存本机，稍后自动补传", "warn"); tip(msg + "（已存本机）", "warn"); }
+  else {
+    // ★ 2026-11-30：这里必须说得非常明确 —— 进度只存了本机，云端/大屏暂时看不到。
+    //   旧版只提示"稍后自动补传"，但紧接着 kick() 拉取成功会把状态改成"已同步✓"，
+    //   现场人员以为成功了，其实大屏一个多小时没反应（用户实况）。
+    setSync("⚠ 未上传 · 大屏暂不可见 · 正在重试", "warn");
+    tip("⚠ " + msg + "，但没传上云端！大屏暂时看不到，正在自动重试", "warn");
+  }
 
   return ok;
 
@@ -1100,15 +1106,25 @@ async function pull(force){
 
   }
 
+  else if (isPending()){
+    // ★ 2026-11-30：拉取成功 ≠ 本机改动已上传。有 pending 时显示"待补传"，
+    //   不能显示"已同步✓"（那会让现场人员误以为大屏已经能看见）。
+    setSync("⚠ 有改动待补传 · 大屏暂不可见 · " + t, "warn");
+  }
   else setSync("已同步 ✓ " + t, "ok");
 
   render();
 
-  const needPush = (cs && !bad && ((isPending()) || autoN)) && !pushing;
+  // ★ 2026-11-30：去掉 !bad 限制。以前拉取一波动（bad=true）就跳过补传，
+  //   而 pending 又被 verWatch 当借口永不重载 → 旧代码 + 不补传 = 卡死一个多小时。
+  //   push 内部有 guard（先拉云端合并再推），拉取失败时补传也不怕覆盖云端新数据。
+  const needPush = (cs && ((isPending()) || autoN)) && !pushing;
 
   if (needPush){
 
-    try { const ok = await CloudSync.push(KEY_PROG, PROG); setPending(!ok); } catch(e){}
+    try { const ok = await CloudSync.push(KEY_PROG, PROG); setPending(!ok);
+          if (ok) setSync("已同步 ✓ " + new Date().toLocaleTimeString("zh-CN", { hour12: false }), "ok");
+        } catch(e){}
 
   }
 
@@ -1777,7 +1793,10 @@ function boot(){
 
   /* ★ 2026-11-10：10 分钟强制全文兜底。任何戳/缓存错配最迟 10 分钟自愈，不再需要人工反复刷新 */
   setInterval(() => { if (!document.hidden) kick(true); }, 600000);
-  if (SL.verWatch) SL.verWatch({ field: "scan", pageVer: APP_VER, skip: () => isPending() });   // 线上版本自检：scan 字段变则自动重载；有没推上去的待办时不重载（2026-11-03 加页面级版本，根治"改了不生效"）
+  // ★ 2026-11-30：以前 skip=isPending()，结果"有没推上去的改动"反而让页面永远不重载，
+  //   修好的新代码一直加载不到，pending 也就永远补传不出去（用户实况卡一个多小时）。
+  //   进度/计划都实时写 localStorage，重载不会丢数据 —— 去掉 skip，让版本更新照常生效。
+  if (SL.verWatch) SL.verWatch({ field: "scan", pageVer: APP_VER });
 
 }
 
