@@ -30,6 +30,20 @@
   .stage{flex:1 1 auto;position:relative;min-height:0;overflow:hidden;}
   .frame{position:absolute;inset:0;width:100%;height:100%;border:none;background:#fff;display:block;z-index:1;}
   .frame.hide{visibility:hidden;pointer-events:none;z-index:0;}
+  /* ★ 2026-11-29 首屏加载提示：慢机/上线那一刻加载大页面时先显示骨架，不再纯白发呆；
+     加载完成自动淡出，超过8秒还没好就给「重试」出口。纯覆盖层，不改子页任何功能/显示。 */
+  .skel{position:absolute;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .3s;}
+  .skel.gone{opacity:0;pointer-events:none;}
+  .skel .spin{width:36px;height:36px;border:3px solid #dbe4f0;border-top-color:var(--brand);border-radius:50%;animation:skspin .8s linear infinite;}
+  @keyframes skspin{to{transform:rotate(360deg)}}
+  .skel .bar{width:180px;height:5px;border-radius:999px;background:#eef2f7;overflow:hidden;}
+  .skel .bar i{display:block;height:100%;width:40%;border-radius:999px;background:var(--brand);animation:skbar 1.2s ease-in-out infinite;}
+  @keyframes skbar{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
+  .skel .msg{font-size:14px;color:var(--muted);}
+  .skel .retry{display:none;border:1px solid var(--brand);background:#fff;color:var(--brand);border-radius:8px;padding:7px 16px;font-size:13px;font-weight:600;cursor:pointer;}
+  .skel .retry:hover{background:var(--soft);}
+  .skel.slow .spin,.skel.slow .bar{display:none;}
+  .skel.slow .retry{display:inline-block;}
   .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#1f2733;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:99;}
   .toast.show{opacity:1;}
   /* ===== 顶部时钟（与发货计划页同一套样式）===== */
@@ -126,6 +140,12 @@
   <div class="stage">
     <iframe id="frame" class="frame" src="about:blank"></iframe>
     <iframe id="frame2" class="frame hide"></iframe>
+    <div class="skel" id="skel">
+      <div class="spin"></div>
+      <div class="bar"><i></i></div>
+      <div class="msg" id="skelMsg">正在加载页面…</div>
+      <button class="retry" id="skelRetry" type="button">加载有点慢，点此重试</button>
+    </div>
   </div>
   <div class="toast" id="toast"></div>
 
@@ -136,6 +156,44 @@
   const $=id=>document.getElementById(id);
   const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
   const PAGES=[...tabs].map(t=>t.dataset.page);
+  /* ★ 2026-11-29 首屏骨架：慢机/上线那一刻加载大页面时不再纯白发呆。
+     只做「提示 + 超时重试出口」，绝不碰子页功能与显示结果。
+     ★ 用「轮询目标iframe里是否出现真实页面内容」判定加载完成，不依赖 iframe load 事件
+       ——about:blank 与导航中间态都会派发假 load，实测会误收起骨架。 */
+  const skel=$("skel"), skelMsg=$("skelMsg"), skelRetry=$("skelRetry");
+  let skelTimer=null, skelPoll=null, skelLoading=false, skelFor=null;
+  function pageReady(f){                       // 目标iframe里出现了本系统的真实页面元素 = 加载完成
+    try{
+      const d=f.contentDocument; if(!d || !d.body) return false;
+      if(/about:blank/i.test(f.contentWindow.location.href)) return false;
+      return !!(d.getElementById("tbody") || d.querySelector(".topbar") || d.querySelector(".appbar") || d.querySelector(".board") || d.body.childElementCount>3);
+    }catch(e){ return false; }
+  }
+  function showSkel(target,label){
+    if(!skel) return;
+    skelLoading=true; skelFor=target||null;
+    skelMsg.textContent=label||"正在加载页面…";
+    skel.classList.remove("gone","slow");
+    clearTimeout(skelTimer); clearInterval(skelPoll);
+    skelTimer=setTimeout(()=>{ if(skelLoading) skel.classList.add("slow"); },8000);  // 8秒还没好 → 显示重试按钮
+    skelPoll=setInterval(()=>{
+      if(!skelLoading) return;
+      if(skelFor && pageReady(skelFor)) hideSkel();              // 内容真的出现了才收起
+    },150);
+  }
+  function hideSkel(){
+    if(!skelLoading) return;
+    skelLoading=false; skelFor=null; clearTimeout(skelTimer); clearInterval(skelPoll);
+    if(skel) skel.classList.add("gone");
+  }
+  if(skelRetry) skelRetry.addEventListener("click",()=>{
+    const f=curFrame(); if(!f) return;
+    const src=f.getAttribute("src")||f.getAttribute("data-page");
+    if(!src) return;
+    const fresh=src+(src.includes("?")?"&":"?")+"_r="+Date.now();
+    showSkel(f,"正在重新加载…");
+    f.src=fresh;   // 强制回源重拉一次
+  });
   /* ★ 2026-11-09 性能：原来每次切标签都给 iframe 加 _t=Date.now() 强制整页重载，
      387KB 的发货计划系统要反复下载+解析+执行（冷启动甚至加载 2 次，实测 837ms / 4 个长任务）。现在：
      ① 双 iframe 常驻复用（主=发货计划/手机版，辅=其余 4 页），切回来只切显示、零重载；
@@ -155,7 +213,9 @@
     const reused=target.getAttribute("data-page")===page;
     if(!reused){                                        // ★ 同一页绝不重新设置 src
       target.setAttribute("data-page",page);
-      target.src=page+(page.includes("?")?"&":"?")+"_s="+SHELL_STAMP;
+      const fresh=page+(page.includes("?")?"&":"?")+"_s="+SHELL_STAMP;
+      showSkel(target,"正在加载"+([...tabs].find(t=>t.dataset.page===page)?.textContent.trim().replace(/^\S+\s*/,"")||"页面")+"…",fresh);  // ★ 真正要下载新页时才显示骨架
+      target.src=fresh;
     }
     /* ★ 2026-11-29：visibility 切换，保留两个 iframe 的布局树（display:none 会销毁树，切回重建昂贵） */
     other.classList.add("hide"); target.classList.remove("hide");
@@ -167,6 +227,8 @@
     if(reused){ try{ target.contentWindow.dispatchEvent(new Event("focus")); }catch(e){} }
   }
   function syncTabOnly(page){ tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page)); }
+  /* 兜底：极端情况下轮询失效，20秒后无论如何收起骨架，绝不长期遮住页面（此时重试按钮已出现，用户可自己重拉） */
+  setTimeout(()=>{ if(skelLoading) hideSkel(); },20000);
   tabs.forEach(t=>t.addEventListener("click",()=>switchTo(t.dataset.page)));
   /* ★ 冷启动只加载一次：先算出目标页，再交给 switchTo */
   (function(){
