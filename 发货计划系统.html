@@ -3333,6 +3333,28 @@ let acEl=null, acList=[], acActive=-1, acRow=null, acTyped=false, acSnap=null, l
 
 function closeAC(){ if(acEl){ acEl.remove(); acEl=null; } acList=[]; acActive=-1; acTyped=false; }
 
+/* ★ 2026-11-30：型号待选列表智能定位。原来固定往下弹（rect.bottom+4），
+   在表格底部输入时列表超出屏幕底边被截断、显示不全。改为：下方空间不够时翻到输入框上方，
+   并保证左右/上下都不超出视口（position:fixed 用视口坐标）。 */
+function placeAC(input){
+  if(!acEl || !input) return;
+  const rect=input.getBoundingClientRect();
+  const vw=window.innerWidth, vh=window.innerHeight;
+  const w=Math.max(rect.width, 340);
+  const h=acEl.offsetHeight || 0;
+  const gap=4, edge=8;
+  let left=rect.left;
+  if(left+w>vw-edge) left=Math.max(edge, vw-edge-w);
+  if(left<edge) left=edge;
+  let top=rect.bottom+gap;
+  if(h && top+h>vh-edge && rect.top-gap-h>edge){
+    top=rect.top-gap-h;
+  } else if(h && top+h>vh-edge){
+    top=Math.max(edge, vh-edge-h);
+  }
+  acEl.style.left=left+"px"; acEl.style.top=top+"px"; acEl.style.width=w+"px";
+}
+
 // 记录整行会被「物料带出」改写的字段，供按 Esc 时恢复原数据
 
 function snapRow(row){
@@ -3461,7 +3483,7 @@ function showAC(input, row, typed){
 
     const rect=input.getBoundingClientRect();
 
-    acEl.style.left=rect.left+"px"; acEl.style.top=rect.bottom+4+"px"; acEl.style.width=Math.max(rect.width,340)+"px";
+    placeAC(input);
 
     return;
 
@@ -3483,7 +3505,7 @@ function showAC(input, row, typed){
 
     const rect=input.getBoundingClientRect();
 
-    acEl.style.left=rect.left+"px"; acEl.style.top=rect.bottom+4+"px"; acEl.style.width=Math.max(rect.width,340)+"px";
+    placeAC(input);
 
     return;
 
@@ -3511,7 +3533,7 @@ function showAC(input, row, typed){
 
   const rect=input.getBoundingClientRect();
 
-  acEl.style.left=rect.left+"px"; acEl.style.top=rect.bottom+4+"px"; acEl.style.width=Math.max(rect.width,340)+"px";
+  placeAC(input);
 
 }
 
