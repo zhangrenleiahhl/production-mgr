@@ -445,23 +445,27 @@ function isBlank(v){ return v==null||String(v).trim()===""||String(v).trim()==="
 // 汇总行：草稿 + 已发布记录，按 日期+客户+型号+数量 去重，避免重复发布导致重复计数
 function collectRows(src){
   var out=[], seen={};
-  function push(r){
+  function push(r, isRec){
     if(!r || !r.model || r.model==="/") return;
     // 去重键不含型号文本（2026-10-16）：同一车次(交货单号)+日期+客户+数量+吨位=同一行货，
     // 型号名被改过（改代码/调前后缀）也能对上，不再和已发布记录双份计数
     var key=[r.shipdate,r.customer,num(r.qty),num(r.ton).toFixed(1),r.delivery].join("|");
     if(seen[key]) return;
-    seen[key]=1; out.push(r);
+    seen[key]=1;
+    // ★ 2026-12-02：打来源标记。已发布记录里的旧日期货都已发走，
+    //   不算「滞后」（否则发出去的货还天天报滞后）。草稿里过期的才算。
+    r._srcIsRec = !!isRec;
+    out.push(r);
   }
-  if(src==="all"||src==="draft"){ var d=load(LS_DRAFT); if(d&&d.rows) d.rows.forEach(push); }
-  if(src==="all"||src==="rec"){ var recs=load(LS_REC)||[]; recs.forEach(function(rec){ (rec.rows||[]).forEach(push); }); }
+  if(src==="all"||src==="draft"){ var d=load(LS_DRAFT); if(d&&d.rows) d.rows.forEach(function(r){push(r,false);}); }
+  if(src==="all"||src==="rec"){ var recs=load(LS_REC)||[]; recs.forEach(function(rec){ (rec.rows||[]).forEach(function(r){push(r,true);}); }); }
   return out;
 }
 function currentRows(){ return collectRows(document.getElementById("src").value); }
 
 // ================= 通用聚合 =================
 function agg(rows){
-  var a={n:rows.length,qty:0,ton:0,cust:{},model:{},date:{},daily:{},overdue:[],today:[],future:[]};
+  var a={n:rows.length,qty:0,ton:0,cust:{},model:{},date:{},daily:{},overdue:[],today:[],future:[],done:[]};
   var b=todayStr();
   rows.forEach(function(r){
     var q=num(r.qty), t=num(r.ton), d=(r.shipdate||"").trim();
@@ -477,7 +481,10 @@ function agg(rows){
       a.date[d]=(a.date[d]||0)+t;
       if(!a.daily[d]) a.daily[d]={qty:0,ton:0,n:0,cust:{}};
       a.daily[d].qty+=q; a.daily[d].ton+=t; a.daily[d].n++; a.daily[d].cust[c]=1;
-      if(d<b) a.overdue.push(r); else if(d>b) a.future.push(r); else a.today.push(r);
+      // ★ 2026-12-02：已发布记录(rec)里的旧日期＝已发货，不算滞后；
+      //   只有草稿(draft)里过期未发的才算滞后。
+      if(d<b){ if(r._srcIsRec) a.done.push(r); else a.overdue.push(r); }
+      else if(d>b) a.future.push(r); else a.today.push(r);
     }
   });
   a.custList=Object.keys(a.cust).map(function(k){return a.cust[k];}).sort(function(x,y){return y.ton-x.ton;});
@@ -551,14 +558,20 @@ function renderKPI(a){
 }
 
 function renderRing(a){
-  var ot=0,tt=0,ft=0;
+  var ot=0,tt=0,ft=0,dn=0;
   a.overdue.forEach(function(r){ot+=num(r.ton);});
   a.today.forEach(function(r){tt+=num(r.ton);});
   a.future.forEach(function(r){ft+=num(r.ton);});
-  var tot=ot+tt+ft;
+  (a.done||[]).forEach(function(r){dn+=num(r.ton);});
+  var tot=ot+tt+ft+dn;
   var R=74, C=2*Math.PI*R, box=document.getElementById("ringBox");
   if(tot<=0){ box.innerHTML='<div class="empty">暂无吨位数据</div>'; return; }
-  var segs=[{v:ot,c:"#f87171",n:"滞后",d:"今天及之前"},{v:tt,c:"#fb923c",n:"当日",d:"明天"},{v:ft,c:"#3b82f6",n:"待发",d:"后天起"}];
+  // ★ 2026-12-02：已发的历史单归入灰色「已完成」，不再显示成红色「滞后」
+  var segs=[];
+  if(ot>0) segs.push({v:ot,c:"#f87171",n:"滞后",d:"今天及之前"});
+  if(dn>0) segs.push({v:dn,c:"#6b7280",n:"已完成",d:"已发布"});
+  segs.push({v:tt,c:"#fb923c",n:"当日",d:"明天"});
+  segs.push({v:ft,c:"#3b82f6",n:"待发",d:"后天起"});
   var off=0, circles="";
   segs.forEach(function(s){
     var len=s.v/tot*C;
