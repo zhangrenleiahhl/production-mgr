@@ -666,6 +666,34 @@
     }
   }
 
+  /* ★ 2026-12-02：代理状态定时探测。
+     页面只在加载时 ping 一次，代理崩了/重启恢复后标签会一直停在旧状态，
+     看起来像"本机无代理"没修好。这里每 30 秒轻量探测，状态变化才刷提示，
+     且不改 state.channel（避免把云端中转模式误改成直连）。 */
+  let _agentOn = null;
+  async function refreshAgentStat(){
+    let on = false, ver = "";
+    try{
+      const ctl = new AbortController();
+      const t = setTimeout(()=>ctl.abort(), 1800);
+      const r = await fetch(AGENT+"/ping", {signal:ctl.signal});
+      clearTimeout(t);
+      if(r.ok){ const j = await r.json(); on = !!(j && j.ok); ver = (j && j.version) || ""; }
+    }catch(e){}
+    if(on === _agentOn) return;
+    _agentOn = on;
+    state.agent = on;
+    $("agentStat").className = on ? "stat on" : "stat off";
+    $("agentStatTxt").textContent = on ? ("代理在线" + (ver ? " · " + ver : "")) : "本机无代理";
+    if(on){
+      log("本机代理已恢复在线" + (ver ? "（" + ver + "）" : ""), "ok");
+      if(!state.cloudOK){ const cs=$("chanStat"), ct=$("chanTxt"); if(cs&&ct){ cs.className="stat on"; ct.textContent="通道：直连本机"; } }
+      loadSources();
+    }else{
+      log("本机代理掉线" + (state.cloudOK ? "（云端中转仍可用）" : "（云端也不通）"), "wn");
+    }
+  }
+
   /* ---------- 云端中转通道 ---------- */
   async function cloudJob(key){
     /* 写一条抓取任务到云端队列。
@@ -1006,6 +1034,8 @@
       }
     })();
     setInterval(tickAuto, 60000);
+    refreshAgentStat();
+    setInterval(refreshAgentStat, 30000);
     // 云端拉一次（别的机器同步过的数据也能看到）
     // ★ 2026-11-25：改成按库分片拉（inventory_rows_<key>）。
     //   以前是拉一个键、里面塞着所有库的全量明细，几 MB 一次性进内存。
