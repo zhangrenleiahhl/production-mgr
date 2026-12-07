@@ -4,6 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>铸运通发货协作系统</title>
+<script>
+/* ★ 2026-12-07 首屏提速：head 里就算出会话戳并预取「本次真正要打开的那一页」，
+   让 400KB 的 iframe 文档与 index.html 自身资源并行下载；body 里 switchTo 复用同一个戳 → 命中预取缓存。
+   只预取一页，不预取全部标签（避免浪费带宽）；不动子页任何功能与显示结果。 */
+(function(){
+  var stamp="";
+  try{ stamp=sessionStorage.getItem("pm_shell_stamp")||""; if(!stamp){stamp=String(Date.now());sessionStorage.setItem("pm_shell_stamp",stamp);} }catch(e){ stamp=String(Date.now()); }
+  var start="发货计划系统.html";
+  try{ var last=localStorage.getItem("last_client_tab")||""; if(last) start=last; }catch(e){}
+  try{ start=start.split("?")[0].split("#")[0]; }catch(e){}
+  if(start && /^[\w\u4e00-\u9fa5.\-]+\.html$/.test(start)){
+    var link=document.createElement("link");
+    link.rel="prefetch"; link.as="document"; link.href=start+"?_s="+encodeURIComponent(stamp);
+    document.head.appendChild(link);
+  }
+})();
+</script>
 <style>
   :root{
     --bg:#f5f7fa; --brand:#2563eb; --brand-d:#1e4fb0; --line:#e3e8ef; --txt:#1f2733; --muted:#7a8699; --soft:#eef4ff;
@@ -31,7 +48,7 @@
   .frame{position:absolute;inset:0;width:100%;height:100%;border:none;background:#fff;display:block;z-index:1;}
   .frame.hide{visibility:hidden;pointer-events:none;z-index:0;}
   /* ★ 2026-11-29 首屏加载提示：慢机/上线那一刻加载大页面时先显示骨架，不再纯白发呆；
-     加载完成自动淡出，超过8秒还没好就给「重试」出口。纯覆盖层，不改子页任何功能/显示。 */
+     加载完成自动淡出，超过5秒还没好就给「重试」出口，10秒兜底强制收起。纯覆盖层，不改子页任何功能/显示。 */
   .skel{position:absolute;inset:0;z-index:5;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .3s;}
   .skel.gone{opacity:0;pointer-events:none;}
   .skel .spin{width:36px;height:36px;border:3px solid #dbe4f0;border-top-color:var(--brand);border-radius:50%;animation:skspin .8s linear infinite;}
@@ -105,7 +122,7 @@
   .appbar .spacer{display:none;}
 }
 </style>
-  <script src="festival-skin.js?v=20261106a&h=1053d913" defer></script>
+  <script src="festival-skin.js?v=20261106a&h=ddf7cea6" defer></script>
 </head>
 <body>
   <div class="appbar">
@@ -164,8 +181,13 @@
   let skelTimer=null, skelPoll=null, skelLoading=false, skelFor=null;
   function pageReady(f){                       // 目标iframe里出现了本系统的真实页面元素 = 加载完成
     try{
-      const d=f.contentDocument; if(!d || !d.body) return false;
+      const d=f.contentDocument; if(!d) return false;
       if(/about:blank/i.test(f.contentWindow.location.href)) return false;
+      /* ★ 2026-12-07：慢网络下「等特定元素」要多花几秒——文档一旦进入 interactive/complete
+         且 body 已有内容就算可看，骨架立刻收起；about:blank / 导航中间态仍被上面的判断挡住。 */
+      const interactive = (d.readyState==="interactive" || d.readyState==="complete");
+      if(interactive && d.body && d.body.childElementCount>0) return true;
+      if(!d.body) return false;
       return !!(d.getElementById("tbody") || d.querySelector(".topbar") || d.querySelector(".appbar") || d.querySelector(".board") || d.body.childElementCount>3);
     }catch(e){ return false; }
   }
@@ -175,11 +197,11 @@
     skelMsg.textContent=label||"正在加载页面…";
     skel.classList.remove("gone","slow");
     clearTimeout(skelTimer); clearInterval(skelPoll);
-    skelTimer=setTimeout(()=>{ if(skelLoading) skel.classList.add("slow"); },8000);  // 8秒还没好 → 显示重试按钮
+    skelTimer=setTimeout(()=>{ if(skelLoading) skel.classList.add("slow"); },5000);  // ★ 5秒就给重试出口（原来8秒，用户对着转圈太久）
     skelPoll=setInterval(()=>{
       if(!skelLoading) return;
       if(skelFor && pageReady(skelFor)) hideSkel();              // 内容真的出现了才收起
-    },150);
+    },100);
   }
   function hideSkel(){
     if(!skelLoading) return;
@@ -227,8 +249,9 @@
     if(reused){ try{ target.contentWindow.dispatchEvent(new Event("focus")); }catch(e){} }
   }
   function syncTabOnly(page){ tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page)); }
-  /* 兜底：极端情况下轮询失效，20秒后无论如何收起骨架，绝不长期遮住页面（此时重试按钮已出现，用户可自己重拉） */
-  setTimeout(()=>{ if(skelLoading) hideSkel(); },20000);
+  /* 兜底：极端情况下轮询失效，10秒后无论如何收起骨架（原来20秒，慢机用户白等太久）；
+     收起只是让覆盖层淡出，不中断 iframe 继续加载，重试按钮仍可点。 */
+  setTimeout(()=>{ if(skelLoading) hideSkel(); },10000);
   tabs.forEach(t=>t.addEventListener("click",()=>switchTo(t.dataset.page)));
   /* ★ 冷启动只加载一次：先算出目标页，再交给 switchTo */
   (function(){
