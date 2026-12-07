@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261207a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261207b";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -373,7 +373,7 @@ setTimeout(function(){
 
   }
 
-  .topbar{display:flex;flex-wrap:wrap;gap:4px 5px;align-items:center;
+  .topbar{display:flex;flex-wrap:wrap;gap:2px 3px;align-items:center;padding-left:12px;padding-right:12px;
 
     background:#fff;border:1px solid #d0d7de;border-radius:0;
 
@@ -393,9 +393,9 @@ setTimeout(function(){
 
   .topbar .btn-group .btn:not(:disabled):hover,.topbar .btn-group .btn:not(:disabled):focus{z-index:1;}
 
-  .topbar .btn{padding:3px 6px;font-size:12.5px;height:28px;}  /* ★ 顶栏按钮再收紧，同排装下「☁ 同步」 */
+  .topbar .btn{padding:3px 4px;font-size:12.5px;height:28px;}  /* ★ 顶栏按钮再收紧，同排装下「☁ 同步」 */
 
-  .filter-group{display:inline-flex;align-items:center;gap:3px;flex-wrap:nowrap;background:#f6f8fa;border-radius:6px;padding:3px 7px;border:1px solid #d0d7de;}
+  .filter-group{display:inline-flex;align-items:center;gap:2px;flex-wrap:nowrap;background:#f6f8fa;border-radius:6px;padding:3px 4px;border:1px solid #d0d7de;}
 
   .filter-group input{border:1px solid #d0d7de;border-radius:4px;padding:4px 6px;font-size:13px;outline:none;width:58px;background:#fff;transition:.15s;color:#1f2328;height:28px;box-sizing:border-box;}
 
