@@ -35,6 +35,9 @@
   var CLOUD_ALPHA_KEY = 'festival_skin_alpha_v1';    // 全站透明度独立键（与皮肤 override 解耦）
   var KEY_OVR = 'festival_skin_override_local_v1';   // 本机缓存（同源所有标签页共享）
   var CLOUD_KEY = 'festival_skin_override_v1';        // 云端 app_data 键（全站统一皮肤）
+  /* ★ 2026-12-07 用户口径：发货计划系统是数据录入主界面，强制不显示节日皮肤；
+     只影响这一页，不写全局关闭标记，其它页面照常按日期/云端设置显示。 */
+  var FORCE_OFF_PAGES = { '发货计划系统.html': 1 };
 
   /* ---------- 小工具 ---------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -45,6 +48,7 @@
   function addDays(s, n) { var d = parseK(s); d.setDate(d.getDate() + n); return dateK(d); }
   function daysBetween(a, b) { return Math.round((parseK(b) - parseK(a)) / 86400000); }
   function qs(n) { var m = new RegExp('[?&]' + n + '=([^&#]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : ''; }
+  function pageName() { try { return decodeURIComponent((location.pathname || '').split('/').pop() || ''); } catch (e) { return ''; } }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
@@ -449,23 +453,37 @@ var ALMANAC = {
     '  background:rgba(255,255,255,.93);border:1px solid rgba(0,0,0,.09);',
     '  box-shadow:0 3px 14px rgba(20,28,44,.16);color:#233047;font-size:11px;font-weight:700;opacity:.72;}',
     '.fs-onbtn:hover{opacity:1;}',
+    /* ★ 2026-12-07 用户要求：任何人（含非管理员）都能一键关掉整套节日皮肤，
+       不再只有管理员徽章上的 × 能关；关掉后同位置的「开启节日皮肤」负责恢复。 */
+    '.fs-quick{display:none;position:absolute;right:52px;bottom:58px;align-items:center;justify-content:center;',
+    '  height:28px;padding:0 9px;border-radius:999px;pointer-events:auto;cursor:pointer;',
+    '  background:rgba(255,255,255,.93);border:1px solid rgba(0,0,0,.09);',
+    '  box-shadow:0 3px 14px rgba(20,28,44,.16);color:#233047;font-size:11px;font-weight:700;opacity:.8;',
+    '  transition:opacity .2s;white-space:nowrap;}',
+    '.fs-quick:hover{opacity:1;}',
+    '.fs-root[data-try="guest"] .fs-quick{right:14px;}',
+    'html[data-fs-dark="1"] .fs-quick{background:rgba(14,20,31,.88);color:#eef4ff;border-color:rgba(255,255,255,.15);}',
     'html[data-fs-dark="1"] .fs-onbtn{background:rgba(14,20,31,.88);color:#eef4ff;border-color:rgba(255,255,255,.15);}',
-    'html[data-fs="off"] .fs-wash,html[data-fs="off"] .fs-bg2,html[data-fs="off"] .fs-bg,html[data-fs="off"] .fs-bar,html[data-fs="off"] .fs-tint,html[data-fs="off"] .fs-deco,html[data-fs="off"] .fs-wm,html[data-fs="off"] .fs-badge,html[data-fs="off"] .fs-panel,html[data-fs="off"] .fs-card,html[data-fs="off"] .fs-lightbox{display:none!important;}',
+    'html[data-fs="off"] .fs-wash,html[data-fs="off"] .fs-bg2,html[data-fs="off"] .fs-bg,html[data-fs="off"] .fs-bar,html[data-fs="off"] .fs-tint,html[data-fs="off"] .fs-deco,html[data-fs="off"] .fs-wm,html[data-fs="off"] .fs-badge,html[data-fs="off"] .fs-panel,html[data-fs="off"] .fs-card,html[data-fs="off"] .fs-lightbox,html[data-fs="off"] .fs-quick{display:none!important;}',
     'html[data-fs="off"] .fs-onbtn{display:flex!important;}',
+    /* ★ 发货计划系统强制无皮肤：连管理员的恢复按钮也藏掉，避免出现点了也没反应的死按钮 */
+    'html[data-fs-force-off="1"] .fs-onbtn,html[data-fs-force-off="1"] .fs-quick{display:none!important;}',
     /* ★ 今天没有节日：不带任何节日主题，但留一枚灰色徽章当试穿入口（不误以为皮肤消失） */
     'html[data-fs="none"]{--fs-c1:#64748b;--fs-c2:#94a3b8;}',
-    'html[data-fs="none"] .fs-wash,html[data-fs="none"] .fs-bg2,html[data-fs="none"] .fs-bg,html[data-fs="none"] .fs-bar,html[data-fs="none"] .fs-tint,html[data-fs="none"] .fs-deco,html[data-fs="none"] .fs-wm,html[data-fs="none"] .fs-card,html[data-fs="none"] .fs-lightbox{display:none!important;}',
+    'html[data-fs="none"] .fs-wash,html[data-fs="none"] .fs-bg2,html[data-fs="none"] .fs-bg,html[data-fs="none"] .fs-bar,html[data-fs="none"] .fs-tint,html[data-fs="none"] .fs-deco,html[data-fs="none"] .fs-wm,html[data-fs="none"] .fs-card,html[data-fs="none"] .fs-lightbox,html[data-fs="none"] .fs-quick{display:none!important;}',
     'html[data-fs="none"] .fs-badge{opacity:.58;box-shadow:none;}',
     'html[data-fs="none"] .fs-badge:hover{opacity:1;}',
     /* ★ 2026-11-19 用户要求：非管理员禁止试穿皮肤，连入口图标都不要有。
-       data-try="guest" 由 applyGuestGate() 按当前登录人写入：管理员/未加载登录态时行为不变。 */
+       data-try="guest" 由 applyGuestGate() 按当前登录人写入：管理员/未加载登录态时行为不变。
+       ★ 2026-12-07 用户口径：普通用户不开任何皮肤权限——一键关闭/恢复按钮也不给。 */
     '.fs-root[data-try="guest"] .fs-badge,.fs-root[data-try="guest"] .fs-panel,',
-    '.fs-root[data-try="guest"] .fs-onbtn,.fs-root[data-try="guest"] .fs-card,',
+    '.fs-root[data-try="guest"] .fs-onbtn,.fs-root[data-try="guest"] .fs-quick,',
+    '.fs-root[data-try="guest"] .fs-card,',
     '.fs-root[data-try="guest"] .fs-x,.fs-root[data-try="guest"] .fs-card-x,',
     '.fs-root[data-try="guest"] .fs-lightbox{display:none!important;}',
     /* ★ 打印/导出 PDF 也保留节日主题：只隐藏交互元素，保留彩条与插画贺卡 */
     '@media print{',
-    '  .fs-wash,.fs-bg2,.fs-bg,.fs-badge,.fs-panel,.fs-onbtn,.fs-x,.fs-card-x,.fs-lightbox,.fs-wm,.fs-deco,.fs-tint{display:none!important;}',
+    '  .fs-wash,.fs-bg2,.fs-bg,.fs-badge,.fs-panel,.fs-onbtn,.fs-quick,.fs-x,.fs-card-x,.fs-lightbox,.fs-wm,.fs-deco,.fs-tint{display:none!important;}',
     '  .fs-root{position:absolute;}.fs-bar{height:6px;opacity:1;box-shadow:none;}',
     '  .fs-card{opacity:1;box-shadow:none;border:1px solid #ccc;pointer-events:none;}',
     '}',
@@ -658,6 +676,7 @@ var ALMANAC = {
       '  <span class="fs-x" id="fsX" title="隐藏节日皮肤（右下角可重新开启）">×</span>' +
       '</div>' +
       '<div class="fs-panel" id="fsPanel" style="display:none"></div>' +
+      '<div class="fs-quick" id="fsQuick" title="一键关闭节日皮肤（只在这台电脑生效）">✕ 关闭皮肤</div>' +
       '<div class="fs-onbtn" id="fsOn" title="重新开启节日皮肤">🎨 开启节日皮肤</div>' +
       '<div class="fs-card" id="fsCard" title="点击放大查看节日插画">' +
       '  <div class="fs-card-img" id="fsCardImg"></div>' +
@@ -668,6 +687,7 @@ var ALMANAC = {
     (document.body || document.documentElement).appendChild(root);
     document.getElementById('fsX').onclick = function (ev) { ev.stopPropagation(); turnOff(); };
     document.getElementById('fsOn').onclick = function (ev) { ev.stopPropagation(); turnOn(); };
+    document.getElementById('fsQuick').onclick = function (ev) { ev.stopPropagation(); turnOff(); };
     document.getElementById('fsBadge').onclick = function (ev) { ev.stopPropagation(); togglePanel(); };
     document.getElementById('fsCard').onclick = function (ev) {
       if (ev && ev.target && ev.target.id === 'fsCardX') return;
@@ -768,6 +788,7 @@ var ALMANAC = {
 
   function apply(p) {
     ensureRoot();
+    try { document.documentElement.removeAttribute('data-fs-force-off'); } catch (e) {}
     applyGuestGate();   /* ★ 2026-11-19：非管理员不显示试穿入口，管理员显示 */
     var bSync = document.getElementById('fsBadge');
     if (bSync) bSync.className = panelOpen ? 'fs-badge on' : 'fs-badge';
@@ -781,6 +802,8 @@ var ALMANAC = {
     if (av < 100) { h.setAttribute('data-fs-alpha', '1'); h.style.setProperty('--fs-a', String(av / 100)); }
     else { try { h.removeAttribute('data-fs-alpha'); h.style.removeProperty('--fs-a'); } catch (e) {} }
     root.style.display = '';   /* 关闭态也留着 root：里面藏着「开启皮肤」按钮 */
+    /* ★ 2026-12-07：有节日主题时显示「✕ 关闭皮肤」；关闭/平日由 CSS 强制隐藏 */
+    try { var qb = document.getElementById('fsQuick'); if (qb) qb.style.display = (p && !isOff()) ? 'flex' : ''; } catch (e) {}
     if (!p) {
       /* 非节日：撤掉全部节日装饰，只留一枚低调的中性徽章当试穿入口，
          免得用户以为皮肤又消失了；点它仍可打开预览面板试穿。 */
@@ -1106,6 +1129,15 @@ var ALMANAC = {
       var s = qs('fs');
       if (s === 'off') { lsSet(KEY_OFF, '1'); }
       else if (s === 'on') { lsDel(KEY_OFF); }
+      /* ★ 发货计划系统强制无皮肤：只改本页渲染，不动 KEY_OFF，不影响其它页面与云端设置 */
+      if (FORCE_OFF_PAGES[pageName()]) {
+        apply(null);
+        try {
+          document.documentElement.setAttribute('data-fs', 'off');
+          document.documentElement.setAttribute('data-fs-force-off', '1');
+        } catch (e) {}
+        return;
+      }
       if (lsGet(KEY_OFF) === '1') {
         apply(null);
         try { document.documentElement.setAttribute('data-fs', 'off'); } catch (e) {}
