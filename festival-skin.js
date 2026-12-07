@@ -306,6 +306,8 @@ var ALMANAC = {
   /* ---------- 样式（只用 --fs-* 变量，绝不碰业务变量） ---------- */
   var CSS = [
     '.fs-root{position:fixed;inset:0;z-index:2147483000;pointer-events:none;font-family:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",sans-serif;}',
+    /* ★ 2026-12-07：外壳 index.html 的皮肤是全屏覆盖层，盖在 iframe 上方；切到发货页标签时外壳自己也要无皮肤 → index.html 写 data-fs-shell-off=1。只藏视觉层，不改 KEY_OFF/云端设置，切回其它标签自动恢复。 */
+    'html[data-fs-shell-off="1"] .fs-root{display:none!important;}',
     /* ★ 2026-11-08 用户口径「挡字了」：椭圆径向遮罩覆盖面太大，两张高清插画
        （右下主图 + 左侧镜像）铺到了表格数据区，细小的 10px 数字被图案线条压住。
        改为「底部一条渐入」：页面上方 2/3 完全透明（数据区零插画），只有屏幕
