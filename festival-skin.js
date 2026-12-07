@@ -26,6 +26,10 @@
 
   var VER = '20261106a';
   var KEY_OFF = 'festival_skin_off_v1';
+  /* ★ 2026-12-07 用户要求「开启节日皮肤、只有发货页不用」：
+     之前有人在这台电脑点过一键关闭，KEY_OFF=1 会让所有页面都没皮肤。
+     这里做一次性迁移：清掉旧关闭标记，让其它页面恢复；之后管理员再点关闭仍然生效。 */
+  var KEY_ON_MIGRATED = 'festival_skin_on_migrated_20261207';
   var KEY_PREVIEW = 'festival_skin_preview_v1';
   var KEY_STRENGTH = 'festival_skin_strength_v1';    // 皮肤浓度（soft / 默认 normal / strong）
   var KEY_CARD = 'festival_skin_card_off_v1';        // 左下角节日插画贺卡是否隐藏
@@ -1129,6 +1133,12 @@ var ALMANAC = {
       var s = qs('fs');
       if (s === 'off') { lsSet(KEY_OFF, '1'); }
       else if (s === 'on') { lsDel(KEY_OFF); }
+      /* ★ 2026-12-07 一次性恢复全局皮肤：只迁移一次，之后管理员主动关闭照常生效。
+         放在强制无皮肤判断之前，保证发货页打开时也能把其它页面的皮肤恢复回来。 */
+      if (s !== 'off' && lsGet(KEY_OFF) === '1' && lsGet(KEY_ON_MIGRATED) !== '1') {
+        lsDel(KEY_OFF);
+        lsSet(KEY_ON_MIGRATED, '1');
+      }
       /* ★ 发货计划系统强制无皮肤：只改本页渲染，不动 KEY_OFF，不影响其它页面与云端设置 */
       if (FORCE_OFF_PAGES[pageName()]) {
         apply(null);
