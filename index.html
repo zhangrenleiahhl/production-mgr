@@ -19,6 +19,14 @@
     link.rel="prefetch"; link.as="document"; link.href=start+"?_s="+encodeURIComponent(stamp);
     document.head.appendChild(link);
   }
+  /* ★ 2026-12-07：外壳皮肤是全屏覆盖层（盖在 iframe 上方）。当前标签是发货计划系统时，
+     外壳自己也隐藏皮肤，避免表格上浮着插画、右下角冒出「关闭皮肤」按钮；其它标签照常显示。
+     这里最早设置，避免首屏闪一下皮肤。 */
+  try{
+    var shellOff = start.indexOf("发货计划系统.html")===0;
+    if(shellOff) document.documentElement.setAttribute("data-fs-shell-off","1");
+    else document.documentElement.removeAttribute("data-fs-shell-off");
+  }catch(e){}
 })();
 </script>
 <style>
@@ -122,7 +130,7 @@
   .appbar .spacer{display:none;}
 }
 </style>
-  <script src="festival-skin.js?v=20261106a&h=ddf7cea6" defer></script>
+  <script src="festival-skin.js?v=20261106a&h=6b4d8478" defer></script>
 </head>
 <body>
   <div class="appbar">
@@ -242,13 +250,24 @@
     /* ★ 2026-11-29：visibility 切换，保留两个 iframe 的布局树（display:none 会销毁树，切回重建昂贵） */
     other.classList.add("hide"); target.classList.remove("hide");
     curPage=page;
+    /* ★ 切到发货计划系统标签时外壳也隐藏皮肤层；切到其它标签自动恢复（不动全局开关） */
+    try{
+      if(page.indexOf("发货计划系统.html")===0) document.documentElement.setAttribute("data-fs-shell-off","1");
+      else document.documentElement.removeAttribute("data-fs-shell-off");
+    }catch(e){}
     tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page));
     try{ if(page!=="数据急救.html") localStorage.setItem("last_client_tab",page); }catch(e){}   // 急救页只是工具页，别让它成为"上次打开的页"
     /* ★ 复用 iframe 后页面不再重载：主动派发一次 focus，触发子页已有的「切回来刷新数据」
        逻辑（发货计划：物料库拉最新；仪表盘：render 重绘），避免看到别的页改过的旧数据。 */
     if(reused){ try{ target.contentWindow.dispatchEvent(new Event("focus")); }catch(e){} }
   }
-  function syncTabOnly(page){ tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page)); }
+  function syncTabOnly(page){
+    tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page));
+    try{
+      if(String(page).indexOf("发货计划系统.html")===0) document.documentElement.setAttribute("data-fs-shell-off","1");
+      else document.documentElement.removeAttribute("data-fs-shell-off");
+    }catch(e){}
+  }
   /* 兜底：极端情况下轮询失效，10秒后无论如何收起骨架（原来20秒，慢机用户白等太久）；
      收起只是让覆盖层淡出，不中断 iframe 继续加载，重试按钮仍可点。 */
   setTimeout(()=>{ if(skelLoading) hideSkel(); },10000);
