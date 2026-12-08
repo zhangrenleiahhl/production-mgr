@@ -1154,7 +1154,7 @@ function nightPaused(){
 }
 
 let pollN = 0;           // 轮询计数：定期强制全文拉一次进度（防「戳没变」误判把旧数据锁死）
-let lastForceProg = 0;   // 2026-12-08：自愈强制全量 10分钟→30分钟（3s轮询每天白拉96次×494KB≈47MB/台，省一半流量）
+let lastForceProg = 0;   // 2026-12-08：自愈强制全量 30分钟→1小时（3s轮询每天白拉96次×494KB≈47MB/台，省一半流量）
 let pullingProg = false;  // 2026-11-03：0.5s 高频轮询的重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
 
 let progHeal = false;    // 本轮是否发生过「进度缓存中毒自愈」（顶栏提示用）
@@ -1342,15 +1342,15 @@ pollN++;
 
 
 
-    /* ★ 定期强制全文拉一次进度（2026-10-30）：约每 40 轮（10 分钟）无视戳下载全文。
+    /* ★ 定期强制全文拉一次进度（2026-10-30）：每 1 小时无视戳下载全文。
 
        「戳没变就跳过」省流量，但哪台电脑的戳/缓存一旦不对（旧代码探错键、写坏戳），
 
        就会永远「已同步 ✓」却永远不下载 —— 定期强拉一次兜底自愈。 */
 
-    /* 改为按时间（固定每 30 分钟）强制全文拉一次，而不是按轮次：
+    /* 改为按时间（固定每 1 小时）强制全文拉一次，而不是按轮次：
        这样白天的刷新频率再怎么调（15s→5s），自愈兜底频率都不变，不会多吃流量。 */
-    const forceProg = (Date.now() - lastForceProg) >= 1800000;
+    const forceProg = (Date.now() - lastForceProg) >= 3600000;
     if (forceProg) lastForceProg = Date.now();
 
 
@@ -3156,7 +3156,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261208a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261208b";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
