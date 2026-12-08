@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261207f";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261208a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2300,7 +2300,25 @@ async function reconcileNow(manual, force){
 
   /* ★ 性能（2026-10-19）：墓碑探针与计划戳并行发起（原来先等戳再拉墓碑，白等一个往返）。
      墓碑在「戳没变 / 戳变了」两条路径里都要用，提前并行拉好，两条路共用同一个 promise。 */
-  var pDelCloud = CloudSync.pull(LS_DEL).then(function(v){ return v; }, function(){ return null; });
+  /* ★ 省流量（2026-12-08）：墓碑全文每 20 秒必拉太费（3.4KB×1800轮/天）；
+     改成先查墓碑戳（48B），戳没变就不下载全文。墓碑本身极少变，只有删除记录时更新。
+     强制同步(manual/force)或查不到戳时仍拉全文，保证不漏合并别人的删除。 */
+  let pDelCloud;
+  if(CloudSync.pullStamp){
+    let dStamp = null;
+    try{ dStamp = await Promise.race([ CloudSync.pullStamp(LS_DEL), new Promise(r=>setTimeout(()=>r(null), 6000)) ]); }catch(e){}
+    const cached = localStorage.getItem("shipping_del_stamp_v1");
+    if(dStamp && cached === dStamp && !manual && !force){
+      pDelCloud = Promise.resolve(null);   // 戳没变：墓碑全文跳过（本地已合并过）
+    }else{
+      pDelCloud = CloudSync.pull(LS_DEL).then(function(v){
+        if(dStamp && v !== null){ try{ localStorage.setItem("shipping_del_stamp_v1", dStamp); }catch(e){} }
+        return v;
+      }, function(){ return null; });
+    }
+  }else{
+    pDelCloud = CloudSync.pull(LS_DEL).then(function(v){ return v; }, function(){ return null; });
+  }
   if(CloudSync.pullStamp){ try{ recStamp = await CloudSync.pullStamp(LS_REC); }catch(e){ recStamp = null; } }
 
   if(!manual && !force && recStamp && !isPending() && localStorage.getItem("shipping_plans_stamp_v1") === recStamp && !(window.ScanLib && window.ScanLib.planCacheSuspect && window.ScanLib.planCacheSuspect())){
@@ -2309,7 +2327,7 @@ async function reconcileNow(manual, force){
 
       const cd2 = await pDelCloud;
 
-      if(Array.isArray(cd2) && cd2.length){
+      if(cd2 && Array.isArray(cd2) && cd2.length){
 
         const mine2 = loadDeletedIds(), set2 = new Set(mine2.map(String));
 
@@ -2353,7 +2371,7 @@ async function reconcileNow(manual, force){
 
     const cd = await pDelCloud;
 
-    if(Array.isArray(cd) && cd.length){
+    if(cd && Array.isArray(cd) && cd.length){
 
       const mine = loadDeletedIds(), set = new Set(mine.map(String));
 
