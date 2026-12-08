@@ -64,5 +64,10 @@ ok(cp.includes('C.pullResult = offlineResult'),'暂停时 pullResult 被离线�
 ok(cp.includes('C.push = offlineFalse'),'暂停时 push 被离线桩替换');
 ok(!cs.t.includes('PROG_KEY')||cs.t.includes('async function push(key, value)'),'分片包装对外仍叫 push/pullResult（暂停桩可覆盖）');
 
+console.log('\n【分片自愈：云端无分片时用本机缓存建立】');
+ok(cs.t.includes('分片自愈'),'cloud-sync.js 含分片自愈逻辑');
+ok(cs.t.includes('JSON.parse(local)'),'★ 用本机全量缓存建立分片');
+ok(cs.t.includes('setTimeout(function(){ try{ pushShards(full); }catch(e){} }, 0)'),'★ 自愈后台异步，不阻塞本次读取');
+
 console.log('\n结果：'+pass+' 通过 / '+fail+' 失败');
 process.exit(fail?1:0);
