@@ -444,7 +444,19 @@ window.CloudSync = (function () {
     if (!hasLocal) return pullResultRaw(PROG_KEY);   // 新设备：整份兜底（一次）
     const rs = await Promise.all(recentMonths().map(function(ym){ return pullResultRaw(shardKey(ym)); }));
     if (rs.some(function(r){ return !r.ok; })) return pullResultRaw(PROG_KEY);
-    if (rs.every(function(r){ return !r.value; })) return pullResultRaw(PROG_KEY);  // 分片还没建立
+    if (rs.every(function(r){ return !r.value; })){
+      /* ★ 分片自愈（2026-12-08）：分片只在扫码/司机页写进度时才生成，
+         发布后若无人点「货好」，所有设备一直回退整份 494KB，优化等于零。
+         这里用本机已有的完整缓存一次性建立分片（写操作后台异步、不阻塞本次读取），
+         下次读取就能走当月+上月小分片。多台设备同时建立也安全：pushShards 先拉云端再合并。 */
+      try{
+        const full = JSON.parse(local);
+        if (full && typeof full === "object" && Object.keys(full).length){
+          setTimeout(function(){ try{ pushShards(full); }catch(e){} }, 0);
+        }
+      }catch(e){}
+      return pullResultRaw(PROG_KEY);
+    }
     let merged = {};
     rs.forEach(function(r){ if (r.value && typeof r.value === "object") merged = mergeProgShards(merged, r.value); });
     return { ok: true, value: merged };
