@@ -20,9 +20,23 @@
 (function () {
   "use strict";
 
-  // ★ 全网默认开关。true=暂停（当前应急状态）；账单解决后改成 false 重新发布即可全网恢复。
+  // ★ 默认开关。true=暂停（应急止血）；账单解决后改成 false 重新发布即可全网恢复。
   var PAUSED = true;
   var KEY = "cloud_pause_off_v1";        // 本机点「恢复」后写入，优先级高于 PAUSED
+
+  /* ★ 按页面细粒度配置（2026-12-08）：门口大屏单独断网，只留内部大屏联网。
+     每页可配 { key, silent }：key=独立恢复标记，silent=不显示恢复角标（大屏不能被遮挡）。 */
+  var PAGE_RULES = [
+    { match: "物流门口大屏.html", key: "cloud_pause_off_door_v1", silent: true }
+  ];
+  var _here = "";
+  try { _here = (location.pathname.split("/").pop() || ""); } catch (e) {}
+  var _rule = null;
+  for (var _i = 0; _i < PAGE_RULES.length; _i++) {
+    try { if (decodeURIComponent(_here).indexOf(PAGE_RULES[_i].match) >= 0) { _rule = PAGE_RULES[_i]; break; } } catch (e) {}
+  }
+  if (_rule) KEY = _rule.key;
+  var SILENT = !!(_rule && _rule.silent);
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -106,8 +120,10 @@
   function boot() {
     if (shouldPause()) {
       installOffline();
-      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", makeBadge);
-      else makeBadge();
+      if (!SILENT) {
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", makeBadge);
+        else makeBadge();
+      }
     } else {
       restoreReal();
     }
