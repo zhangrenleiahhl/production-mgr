@@ -1100,7 +1100,7 @@ body.mb .fold-cols{top:2px;right:4px;font-size:9px;padding:1px 6px;}
 
     <span class="k" id="missNote"></span>
 
-    <span class="k" style="margin-left:auto">送达方仅显示代码 · 不显示物流 · 每 3 秒自动刷新 · 夜间 23:30–7:30 暂停省流量 · 超出一屏自动慢速滚动</span>
+    <span class="k" style="margin-left:auto">送达方仅显示代码 · 不显示物流 · 每 3 秒自动刷新 · 夜间 23:00–7:00 暂停省流量 · 超出一屏自动慢速滚动</span>
 
   </div>
 
@@ -1142,15 +1142,13 @@ const esc = SL.esc, raw = SL.raw;
 
 const POLL_MS = 3000;    // 2026-11-05：2s->3s（用户要求刷新频率改为 3 秒；戳没变只查戳，不费流量；加 pullingProg 重叠守卫防堆叠）
 
-/* 夜间 23:30–次日 7:30 停刷省流量（2026-11-02）：该时段完全不轮询云端，
-   屏幕保持进入夜间前最后状态；白天（7:30–23:29）仍每 3 秒刷新。
-   凌晨 4 点的 reload 保留（清内存/拾取新发布），其后的轮询仍受本闸门约束。 */
+/* 夜间 23:00–次日 7:00 停刷省流量（2026-11-02 建立，2026-12-08 按用户要求调整时段）：
+   该时段完全不轮询云端，屏幕保持进入夜间前最后状态；白天（7:00–22:59）仍每 3 秒刷新。
+   原凌晨 4 点 reload 挪到 7:05（夜间不刷新也不重载，清内存功能保留）。 */
 function nightPaused(){
-  const d = new Date(), h = d.getHours(), m = d.getMinutes();
-  if (h < 7) return true;                       // 0:00–6:59
-  if (h === 7 && m < 30) return true;           // 7:00–7:29
-  if (h === 23 && m >= 30) return true;         // 23:30–23:59
-  return false;                                 // 7:30–23:29 白天
+  const d = new Date(), h = d.getHours();
+  if (h >= 23 || h < 7) return true;            // 23:00–次日 6:59 夜间（2026-12-08）
+  return false;                                 // 7:00–22:59 白天
 }
 
 let pollN = 0;           // 轮询计数：定期强制全文拉一次进度（防「戳没变」误判把旧数据锁死）
@@ -1290,7 +1288,9 @@ if (!Promise.allSettled) {
 
 async function pull(){
 
-  const cs = !!(window.CloudSync && CloudSync.ready());
+  /* ★ 夜间（23:00–7:00）即使因开机/重载走到这里，也只渲染本机缓存，绝不发云端请求；
+     这样屏幕正常显示，但完全不刷新。白天恢复正常联网。 */
+  const cs = !!(window.CloudSync && CloudSync.ready() && !nightPaused());
 
   let okA = !cs, okP = !cs;
 
@@ -3201,7 +3201,7 @@ function boot(){
 
   setInterval(() => {
     if (document.hidden) return;
-    if (nightPaused()){ setSync("🌙 夜间 23:30–7:30 省流量 · 已暂停刷新", "ok"); return; }
+    if (nightPaused()){ setSync("🌙 夜间 23:00–7:00 省流量 · 已暂停刷新", "ok"); return; }
     if (pullingProg) return;                       // 3s 轮询：上一轮没回就跳过本轮，避免并发戳查询/重复渲染
     pullingProg = true;
     pull().finally(() => { pullingProg = false; });
@@ -3210,18 +3210,19 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261208b";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261208c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
-if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
+if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
 
-  // 长时间挂着的大屏：每天凌晨 4 点自动重载一次，清掉累积的内存/定时器
+  // 长时间挂着的大屏：每天早上 7:05 自动重载一次，清掉累积的内存/定时器
+  // ★ 2026-12-08：原 4 点在夜间，会打断「23:00–7:00 不刷新」，挪到恢复刷新后的 7:05
 
   setInterval(() => {
 
     const d = new Date();
 
-    if (d.getHours() === 4 && d.getMinutes() < 1 && !(document.fullscreenElement || document.body.classList.contains("fs"))) location.reload();   // ★全屏挂着时不重载，避免自动退出全屏（2026-11-19）
+    if (d.getHours() === 7 && d.getMinutes() === 5 && !(document.fullscreenElement || document.body.classList.contains("fs"))) location.reload();   // ★全屏挂着时不重载，避免自动退出全屏（2026-11-19）
 
   }, 60000);
 
