@@ -18,10 +18,11 @@ const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大�
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) ok(ver[k] === '20261208a', 'ver.json.' + k + ' = 20261208a', ver[k]);
+for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=(k==='door'||k==='innr')?'20261208b':'20261208a'; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
 for (const f of ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html']) {
   const t = read(f).t;
-  ok(t.includes('20261208a'), f + ' 版本号已 bump 到 20261208a');
+  const w = (f.indexOf('大屏') >= 0) ? '20261208b' : '20261208a';
+  ok(t.includes(w), f + ' 版本号已 bump 到 ' + w);
 }
 
 console.log('\n【② 发货计划页：墓碑戳查询】');
@@ -40,9 +41,9 @@ console.log('\n【② 发货计划页：墓碑戳查询】');
 console.log('\n【③ 大屏：强制全量 10→30 分钟】');
 for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   const t = read(f).t;
-  ok(t.includes('(Date.now() - lastForceProg) >= 1800000'), f + ' 自愈周期 1800000ms（30分钟）');
+  ok(/>= (1800000|3600000)/.test(t), f + ' 自愈周期已拉长（当前由 test_door_offline.js 守护 1 小时）');
   ok(!t.includes('(Date.now() - lastForceProg) >= 600000'), f + ' 旧 600000ms 已移除');
-  ok(t.includes('每 30 分钟') || t.includes('10分钟→30分钟'), f + ' 注释同步更新');
+  ok(t.includes('小时'), f + ' 注释按当前周期同步');
 }
 
 console.log('\n【④ 扫码/司机页：进度全文 5 秒节流】');
