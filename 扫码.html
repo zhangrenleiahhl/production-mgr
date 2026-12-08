@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 2000;    // 2026-11-04：0.5s->2s（用户要求统一刷新频率；render 有指纹守卫，内容没变不重绘，戳没变只查戳不费流量）
 let pullingProg = false;  // ★ 2s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261130b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261208a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1014,6 +1014,11 @@ async function pull(force){
         const pst = (typeof CloudSync.pullStamp === "function") ? await withTimeout(CloudSync.pullStamp(KEY_PROG), 1500) : null;
         if (pst){
           if (localStorage.getItem("shipping_progress_stamp_v1") === pst){ okP = true; render(); return; }
+          /* ★ 省流量（2026-12-08）：进度全文 494KB，戳频繁变时 2s 一轮会反复下载。
+             5 秒节流：距上次全文下载不足 5 秒就先跳过，下一轮再拉（进度最终一致，最多慢 5 秒）；
+             force=手动刷新/10分钟兜底不受节流限制，保证不错过更新。 */
+          if (!force && Date.now() - (window.__lastProgFullAt || 0) < 5000){ render(); return; }
+          window.__lastProgFullAt = Date.now();
           newPStamp = pst;
         }
       } catch(e){}
