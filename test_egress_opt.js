@@ -18,10 +18,10 @@ const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大�
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=(k==='door'||k==='innr')?'20261208b':'20261208a'; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
+for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=(k==='door'||k==='innr')?'20261208c':'20261208a'; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
 for (const f of ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html']) {
   const t = read(f).t;
-  const w = (f.indexOf('大屏') >= 0) ? '20261208b' : '20261208a';
+  const w = (f.indexOf('大屏') >= 0) ? '20261208c' : '20261208a';
   ok(t.includes(w), f + ' 版本号已 bump 到 ' + w);
 }
 
