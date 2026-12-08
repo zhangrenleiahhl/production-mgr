@@ -33,24 +33,34 @@ for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   ok(t.includes('skip: () => !!(nightPaused()'), f + ' 版本自检夜间跳过（无外网请求）');
 }
 
-console.log('\n【③ 夜间不重载，清内存挪到 7:05】');
+console.log('\n【③ 慢键戳查询降频：30秒一次，进度仍3秒】');
+for (const f of ['物流大屏.html', '物流门口大屏.html']) {
+  const t = read(f).t;
+  ok(t.includes('const checkSlow = (pollN % 10 === 0);'), f + ' 计划/物料戳每10轮查一次（30秒）');
+  ok(t.includes('if (!checkSlow){ skipA = true; okA = true; skipDb = true; }'), f + ' 非查询轮次跳过全文拉取且状态保持正常');
+  ok(t.includes('if (checkSlow && CloudSync.pullStamp && RECORDS.length)'), f + ' 计划戳受 checkSlow 控制');
+  ok(t.includes('if (checkSlow && CloudSync.pullStamp && DB.length)'), f + ' 物料戳受 checkSlow 控制');
+  ok(t.includes('CloudSync.pullStamp(SL.KEY_PROG)'), f + ' 进度戳仍每轮查（实时性不变）');
+}
+
+console.log('\n【④ 夜间不重载，清内存挪到 7:05】');
 for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   const t = read(f).t;
   ok(t.includes('d.getHours() === 7 && d.getMinutes() === 5'), f + ' 自动重载 7:05（白天）');
   ok(!t.includes('d.getHours() === 4 && d.getMinutes() < 1'), f + ' 旧 4 点重载已移除');
 }
 
-console.log('\n【④ 文案与版本】');
+console.log('\n【⑤ 文案与版本】');
 for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   const { t, b } = read(f);
   ok(t.includes('夜间 23:00–7:00 暂停省流量'), f + ' 顶部说明文案已更新');
   ok(t.includes('🌙 夜间 23:00–7:00 省流量 · 已暂停刷新'), f + ' 状态栏文案已更新');
   ok(!t.includes('23:30–7:30'), f + ' 旧文案无残留');
-  ok(t.includes('const APP_VER = "20261208c";'), f + ' APP_VER = 20261208c');
+  ok(t.includes('const APP_VER = "20261208d";'), f + ' APP_VER = 20261208d');
   ok(crlfOK(b), f + ' 纯 CRLF');
 }
 const ver = JSON.parse(read('ver.json').t);
-ok(ver.innr === '20261208c' && ver.door === '20261208c', 'ver.json innr/door = 20261208c');
+ok(ver.innr === '20261208d' && ver.door === '20261208d', 'ver.json innr/door = 20261208d');
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
