@@ -93,7 +93,7 @@ window.CloudSync = (function () {
   //   于是把本机那份不完整的清单推上去，把云端别人的记录整份盖掉 —— 而且只在
   //   "恰好有并发拉取成功"时发生，所以表现是「有时候」。
   //   现在每次拉取都返回 {ok, value}，谁的结果就是谁的，不受别人影响。
-  async function pullResult(key) {
+  async function pullResultRaw(key) {
     if (!ready) return { ok: false, value: null, reason: "offline" };
     const to = netTimeout();
     try {
@@ -117,7 +117,7 @@ window.CloudSync = (function () {
   }
   /* 轻量探针：只查某个键的最后更新时间(几十字节)，不下载内容。
      手机弱网下用来判断「数据没变就不拉全文」，省流量省时间。 */
-  async function pullStamp(key) {
+  async function pullStampRaw(key) {
     if (!ready) return null;
     const to = netTimeout();
     try {
@@ -140,7 +140,7 @@ window.CloudSync = (function () {
   const guards = {};
   function guard(key, mergeFn) { if (typeof mergeFn === "function") guards[key] = mergeFn; }
 
-  async function push(key, value) {
+  async function pushRaw(key, value) {
     if (!ready) return false;
     pushedKeys.add(key);
     const g = guards[key];
@@ -151,7 +151,7 @@ window.CloudSync = (function () {
     if (g || checkEmpty) {
       // ★ pullResult 内部已有 12s 硬超时，这里再加一道更宽的兜底，
       //   保证「先拉云端合并」这一步永远不会把整个 push 挂死。
-      const r = await withNetDeadline(() => pullResult(key), NET_TIMEOUT_MS + 3000);
+      const r = await withNetDeadline(() => pullResultRaw(key), NET_TIMEOUT_MS + 3000);
       if (!r || !r.ok) { setStatus("连不上云端，已存本机，稍后自动补传", "warn"); return false; }
       if (r.value !== null) {
         const cloudStr = (typeof r.value === "string") ? r.value : JSON.stringify(r.value);
@@ -351,6 +351,118 @@ window.CloudSync = (function () {
     }
     if (ok) setStatus("已同步 ☁", "ok");
     return ok;
+  }
+
+  /* ===== 进度数据按月分片（2026-12-08）=====
+     背景：进度全文 ~494KB，戳一变所有页面各自下载整份，是出站流量大头。
+     做法：写入端照常写整份（兼容旧版页面 + 新设备兜底），额外按「客户|发货日期」
+           把格子拆进 shipping_progress_m<YYYYMM>_v1 分片；
+           读取端本机已有全量缓存时只读「当月+上月」两个分片（~50~200KB），
+           新设备/分片缺失时自动回退整份。历史格子原地保留，不删除。
+     ★ 合并逻辑完全复用 ScanLib.mergeProg（含 rv/rt/cx/bz 墓碑），这里不重写。 */
+  const PROG_KEY = "shipping_progress_v1";
+  const SHARD_PREFIX = "shipping_progress_m";
+  function shardKey(ym){ return SHARD_PREFIX + ym.replace("-", "") + "_v1"; }
+  function monthOfCell(rk){
+    const m = /(\d{4})-(\d{2})/.exec(String(rk || ""));
+    return m ? (m[1] + "-" + m[2]) : "";
+  }
+  function recentMonths(){
+    const d = new Date(), out = [];
+    for (let i = 0; i < 2; i++){
+      const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
+      out.push(x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0"));
+    }
+    return out;
+  }
+  function splitProgByMonth(prog){
+    const sh = {}, cur = recentMonths()[0];
+    Object.keys(prog || {}).forEach(function(oid){
+      const cells = prog[oid] || {};
+      Object.keys(cells).forEach(function(rk){
+        const ym = monthOfCell(rk) || cur;
+        if (!sh[ym]) sh[ym] = {};
+        if (!sh[ym][oid]) sh[ym][oid] = {};
+        sh[ym][oid][rk] = cells[rk];
+      });
+    });
+    return sh;
+  }
+  function mergeProgShards(a, b){
+    const out = {};
+    [a, b].forEach(function(obj){
+      Object.keys(obj || {}).forEach(function(oid){
+        if (!out[oid]) out[oid] = {};
+        Object.keys(obj[oid] || {}).forEach(function(rk){ out[oid][rk] = obj[oid][rk]; });
+      });
+    });
+    return out;
+  }
+  async function pushShards(prog){
+    const shards = splitProgByMonth(prog);
+    const months = recentMonths(), cur = months[0], prev = months[1];
+    /* ★ 历史订单的近期改动也要让「只读当月+上月」的设备看到：
+       9月发货的单在12月被点「货好」，格子本归9月分片，读端看不到。
+       这里把最近45天内有更新(u)的格子额外复制一份进当前月分片。 */
+    const cutoff = Date.now() - 45 * 24 * 3600 * 1000;
+    Object.keys(prog || {}).forEach(function(oid){
+      const cells = prog[oid] || {};
+      Object.keys(cells).forEach(function(rk){
+        const c = cells[rk];
+        if (!c || (c.u || 0) < cutoff) return;
+        const ym = monthOfCell(rk);
+        if (ym === cur || ym === prev) return;      // 本来就在读端范围内
+        if (!shards[cur]) shards[cur] = {};
+        if (!shards[cur][oid]) shards[cur][oid] = {};
+        shards[cur][oid][rk] = c;
+      });
+    });
+    /* 写所有有数据的月份分片（不只当月+上月）：历史分片同步更新、完整保留。 */
+    for (const ym of Object.keys(shards)){
+      const sk = shardKey(ym), part = shards[ym] || {};
+      try{
+        const r = await pullResultRaw(sk);          // 先拉云端该月，绝不覆盖别人的格子
+        let merged = part;
+        if (r.ok && r.value && typeof r.value === "object"){
+          merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
+        }
+        const to = netTimeout();
+        try{
+          let q = client.from("app_data").upsert({ key: sk, value: merged, updated_at: new Date().toISOString() });
+          try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+          await to.race(q);
+        } catch (e) {} finally { to.done(); }
+      }catch(e){}
+    }
+  }
+
+  async function pullResult(key){
+    if (key !== PROG_KEY) return pullResultRaw(key);
+    let local = null;
+    try { local = localStorage.getItem(PROG_KEY); } catch (e) {}
+    const hasLocal = !!local && local !== "{}" && local !== "null";
+    if (!hasLocal) return pullResultRaw(PROG_KEY);   // 新设备：整份兜底（一次）
+    const rs = await Promise.all(recentMonths().map(function(ym){ return pullResultRaw(shardKey(ym)); }));
+    if (rs.some(function(r){ return !r.ok; })) return pullResultRaw(PROG_KEY);
+    if (rs.every(function(r){ return !r.value; })) return pullResultRaw(PROG_KEY);  // 分片还没建立
+    let merged = {};
+    rs.forEach(function(r){ if (r.value && typeof r.value === "object") merged = mergeProgShards(merged, r.value); });
+    return { ok: true, value: merged };
+  }
+
+  async function pullStamp(key){
+    if (key !== PROG_KEY) return pullStampRaw(key);
+    const ss = await Promise.all(recentMonths().map(function(ym){ return pullStampRaw(shardKey(ym)); }));
+    const valid = ss.filter(Boolean).sort();
+    return valid.length ? valid[valid.length - 1] : pullStampRaw(PROG_KEY);
+  }
+
+  async function push(key, value){
+    if (key !== PROG_KEY) return pushRaw(key, value);
+    const ok = await pushRaw(PROG_KEY, value);       // 整份照写：兼容旧版 + 兜底
+    if (!ok) return false;
+    await pushShards(value);                          // 额外写分片（失败不影响整份成功）
+    return true;
   }
 
   return {
