@@ -18,7 +18,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261208b&h=03fc2c35"></script>
+<script src="cloud-sync.js?v=20261209a&h=03fc2c35"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -817,7 +817,7 @@ function init(){
 
   load();
 
-  setInterval(() => load(false), 15000);   // 每 15 秒自动拉取最新（2026-10-15：30s->15s；戳没变只查戳，不费流量）
+  setInterval(() => load(false), 30000);   // 2026-12-09：15s->30s（免费版 5GB：每个戳请求≈1KB 出站； viewer 只读展示，30s 足够）
 
   // 从别的页签切回来 → 立刻拉一次，保证看到的是最新
 
