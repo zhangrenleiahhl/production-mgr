@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261208b"></script>
+<script src="cloud-sync.js?v=20261209a"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -1140,10 +1140,10 @@ const $ = (id) => document.getElementById(id);
 
 const esc = SL.esc, raw = SL.raw;
 
-const POLL_MS = 3000;    // 2026-11-05：2s->3s（用户要求刷新频率改为 3 秒；戳没变只查戳，不费流量；加 pullingProg 重叠守卫防堆叠）
+const POLL_MS = 5000;    // 2026-12-09：3s->5s（免费版 5GB 流量降级预案；5 秒仍能及时看到「货好」；加 pullingProg 重叠守卫防堆叠）
 
 /* 夜间 23:00–次日 7:00 停刷省流量（2026-11-02 建立，2026-12-08 按用户要求调整时段）：
-   该时段完全不轮询云端，屏幕保持进入夜间前最后状态；白天（7:00–22:59）仍每 3 秒刷新。
+   该时段完全不轮询云端，屏幕保持进入夜间前最后状态；白天（7:00–22:59）仍每 5 秒刷新。
    原凌晨 4 点 reload 挪到 7:05（夜间不刷新也不重载，清内存功能保留）。 */
 function nightPaused(){
   const d = new Date(), h = d.getHours();
@@ -1310,10 +1310,10 @@ async function pull(){
 
     let skipA = false, newAStamp = null, skipDb = false, newDbStamp = null;
 
-    /* ★ 省流量/省日志（2026-12-08）：计划与物料库极少变，戳查询从每 3 秒一次
-       降到每 30 秒一次（10 轮一次）；进度戳仍每 3 秒查，点「货好」实时性不变。
-       少发 2/3 的戳请求 → 同时压低 Egress 和 Log Ingestion（免费版都小额度量身）。 */
-    const checkSlow = (pollN % 10 === 0);
+    /* ★ 省流量/省日志（2026-12-09）：计划与物料库极少变，戳查询每 30 秒一次
+       （5 秒轮询下 6 轮一次）；进度戳仍每 5 秒查，点「货好」实时性不变。
+       少发大量戳请求 → 同时压低 Egress 和 Log Ingestion（免费版都小额度量身）。 */
+    const checkSlow = (pollN % 6 === 0);
     if (!checkSlow){ skipA = true; okA = true; skipDb = true; }
 
     if (checkSlow && CloudSync.pullStamp && RECORDS.length){
@@ -3162,7 +3162,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261208d";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261209a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
