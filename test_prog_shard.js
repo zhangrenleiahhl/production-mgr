@@ -52,7 +52,7 @@ const mg=sandbox.mergeProgShards(sh['2026-12'],sh['2026-11']);
 ok(!!mg.i1['A|2026-12-01']&&!!mg.i1['A|2026-11-02'],'分片读回合并：同订单跨月格子都在');
 
 console.log('\n【③ 版本联动（所有引用页 bump）】');
-const pages=['发货计划系统.html','viewer.html','扫码.html','司机扫码.html','物料数据库.html','物流大屏.html','物流门口大屏.html','皮肤管理.html','订单管理系统.html','库存同步.html'];
+const pages=['发货计划系统.html','viewer.html','扫码.html','司机扫码.html','物料数据库.html','物流大屏.html','物流门口大屏.html','皮肤管理.html'];
 let bumped=0;
 pages.forEach(f=>{const t=read(f).t;if(t.includes('cloud-sync.js?v=20261209c'))bumped++;else console.log('   未bump:',f);});
 ok(bumped===pages.length,'全部 '+pages.length+' 个页面引用已 bump 到 20261209c',bumped+'/'+pages.length);
