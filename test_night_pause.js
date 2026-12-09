@@ -27,16 +27,17 @@ console.log('\n【② 夜间绝不发云端请求（含开机/重载场景）】
 for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   const t = read(f).t;
   ok(t.includes('window.CloudSync && CloudSync.ready() && !nightPaused()'), f + ' pull 内夜间强制走本地缓存（仍会渲染，不发请求）');
-  ok(t.includes('if (nightPaused()){ setSync('), f + ' 3秒轮询夜间直接跳过');
+  ok(t.includes('if (nightPaused()){ setSync('), f + ' 轮询夜间直接跳过');
   ok(t.includes('if (!nightPaused()) pull();'), f + ' online 事件夜间不刷新');
   ok(t.includes('!document.hidden && !nightPaused()'), f + ' 可见性/焦点/返页事件夜间不刷新');
   ok(t.includes('skip: () => !!(nightPaused()'), f + ' 版本自检夜间跳过（无外网请求）');
 }
 
-console.log('\n【③ 慢键戳查询降频：30秒一次，进度仍3秒】');
+console.log('\n【③ 慢键戳查询降频：30秒一次，进度仍5秒】');
 for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   const t = read(f).t;
-  ok(t.includes('const checkSlow = (pollN % 10 === 0);'), f + ' 计划/物料戳每10轮查一次（30秒）');
+  const wantSlow = f.indexOf('门口') >= 0 ? '(pollN % 10 === 0)' : '(pollN % 6 === 0)';
+  ok(t.includes('const checkSlow = ' + wantSlow + ';'), f + ' 计划/物料戳降频（内部屏5s×6轮/门口屏离线保持10轮）');
   ok(t.includes('if (!checkSlow){ skipA = true; okA = true; skipDb = true; }'), f + ' 非查询轮次跳过全文拉取且状态保持正常');
   ok(t.includes('if (checkSlow && CloudSync.pullStamp && RECORDS.length)'), f + ' 计划戳受 checkSlow 控制');
   ok(t.includes('if (checkSlow && CloudSync.pullStamp && DB.length)'), f + ' 物料戳受 checkSlow 控制');
@@ -56,11 +57,11 @@ for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   ok(t.includes('夜间 23:00–7:00 暂停省流量'), f + ' 顶部说明文案已更新');
   ok(t.includes('🌙 夜间 23:00–7:00 省流量 · 已暂停刷新'), f + ' 状态栏文案已更新');
   ok(!t.includes('23:30–7:30'), f + ' 旧文案无残留');
-  ok(t.includes('const APP_VER = "20261208d";'), f + ' APP_VER = 20261208d');
+  ok(t.includes('const APP_VER = "' + (f.indexOf('门口') >= 0 ? '20261208d' : '20261209a') + '";'), f + ' APP_VER 已按本轮改动 bump');
   ok(crlfOK(b), f + ' 纯 CRLF');
 }
 const ver = JSON.parse(read('ver.json').t);
-ok(ver.innr === '20261208d' && ver.door === '20261208d', 'ver.json innr/door = 20261208d');
+ok(ver.innr === '20261209a' && ver.door === '20261208d', 'ver.json innr/door = 20261209a/20261208d');
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
