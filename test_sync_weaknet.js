@@ -103,10 +103,10 @@ head('④ 全站 cloud-sync.js 引用版本已 bump（否则浏览器吃缓存�
     const s = R(f);
     const vers = [...s.matchAll(/cloud-sync\.js\?v=([0-9a-z]+)/g)].map(x => x[1]);
     if (!vers.length) { console.log('     (无引用) ' + f); continue; }
-    const bad = vers.filter(v => v !== '20261209a');
+    const bad = vers.filter(v => v !== '20261209c');
     if (bad.length) { allNew = false; console.log('     ⚠ ' + f + ' → ' + vers.join(',')); }
   }
-  ok(allNew, '所有页面的 cloud-sync.js 引用版本统一为 20261209a');
+  ok(allNew, '所有页面的 cloud-sync.js 引用版本统一为 20261209c');
 }
 
 head('⑤ 大屏可观测性：显示云端进度更新时间');
