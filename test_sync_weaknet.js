@@ -97,7 +97,7 @@ head('④ 全站 cloud-sync.js 引用版本已 bump（否则浏览器吃缓存�
 {
   const files = ['viewer.html', '发货计划系统.html', '司机扫码.html', '扫码.html',
                  '物料数据库.html', '物流大屏.html', '物流门口大屏.html',
-                 '皮肤管理.html', '库存同步.html', '订单管理系统.html'];
+                 '皮肤管理.html'];
   let allNew = true;
   for (const f of files) {
     const s = R(f);
