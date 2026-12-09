@@ -7,7 +7,7 @@
 <title>铸运通发货协作系统 · 司机到车登记</title>
 <script src="supabase.min.js"></script>
 <script src="cloud-config.js"></script>
-<script src="cloud-sync.js?v=20261208b"></script>
+<script src="cloud-sync.js?v=20261209a"></script>
 <script src="scan-lib.js?v=20261030a"></script>
 <style>
   /* ==========================================================================
@@ -159,9 +159,9 @@ const KEY_PLANS = SL.KEY_PLANS, KEY_PROG = SL.KEY_PROG, KEY_DEL = SL.KEY_DEL, KE
 const KEY_PLANS_STAMP = "shipping_plans_stamp_v1", KEY_DB_STAMP = "shipping_db_stamp_v1", KEY_PROG_STAMP = "shipping_progress_stamp_v1";
 const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
-const POLL_MS = 2000;    // 2026-11-04：0.5s->2s（用户要求统一刷新频率；加 pullingProg 重叠守卫防堆叠）
-let pullingProg = false;  // 2026-11-04：2s 高频轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261208a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const POLL_MS = 5000;    // 2026-12-09：2s->5s（免费版 5GB 流量：每个戳请求 ≈1KB 出站，2s 轮询是流量大头；5s 仍够司机实时）
+let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
+const APP_VER = "20261209a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
@@ -243,12 +243,15 @@ async function pull(force){
     /* ★ 云端提速（2026-10-03 第三版）：进度并行优先，不等戳查询；戳只管计划/物料 */
     let planStamp = null, dbStamp = null;
     const stampTasks = [];
-    if (RECORDS.length){
+    /* ★ 省流量（2026-12-09）：计划/物料极少变，戳每 5 轮（25 秒）查一次；
+       中间轮复用本机上次的戳，保持 skipA/skipDb 命中、不重复下载全文。 */
+    const slowTick = (window.__slowStampTick = (window.__slowStampTick || 0) + 1);
+    if (RECORDS.length && slowTick % 5 === 1){
       stampTasks.push(withTimeout(CloudSync.pullStamp(KEY_PLANS), 8000).then(s => { planStamp = s; }).catch(() => {}));
-    }
-    if (DB.length){
+    }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP); }catch(e){} }
+    if (DB.length && slowTick % 5 === 1){
       stampTasks.push(withTimeout(CloudSync.pullStamp(SL.KEY_DB), 8000).then(s => { dbStamp = s; }).catch(() => {}));
-    }
+    }else if (DB.length){ try{ dbStamp = localStorage.getItem(KEY_DB_STAMP); }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
