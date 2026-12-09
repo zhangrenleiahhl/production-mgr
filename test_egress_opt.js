@@ -18,11 +18,11 @@ const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大�
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-const WANT = {door:'20261208d', innr:'20261209b', ship:'20261209a', scan:'20261209a', drv:'20261209a'};
+const WANT = {door:'20261208d', innr:'20261209b', ship:'20261209c', scan:'20261209a', drv:'20261209a'};
 for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=WANT[k]; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
 for (const f of ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html']) {
   const t = read(f).t;
-  const w = f.indexOf('门口') >= 0 ? '20261208d' : (f.indexOf('大屏') >= 0 ? '20261209b' : '20261209a');
+  const w = f.indexOf('门口') >= 0 ? '20261208d' : (f.indexOf('大屏') >= 0 ? '20261209b' : (f.indexOf('发货') >= 0 ? '20261209c' : '20261209a'));
   ok(t.includes(w), f + ' 版本号已 bump 到 ' + w);
 }
 
@@ -81,6 +81,7 @@ console.log('\n【⑥ 2026-12-09 请求数削减（每次响应头+CF cookie≈8
   ok(ship.includes('reconcileSafe(false); }catch(e){} }, 30000)'), '发货页自动校对 20s→30s');
   ok(ship.includes('}, 10000);   // 2026-12-09'), '发货页看板探测 5s→10s');
   ok(ship.includes('localStorage.setItem(PLAN_APPLIED_KEY, st2)'), 'force 校对后重读云端戳，杜绝每轮整份自激推送');
+  ok(ship.includes('localStorage.setItem("shipping_plans_stamp_v1", useStamp)'), '★ reconcileNow push 成功后重读真戳回写两个 key（切断30秒自激）');
 }
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
