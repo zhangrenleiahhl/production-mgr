@@ -425,6 +425,9 @@ window.CloudSync = (function () {
         let merged = part;
         if (r.ok && r.value && typeof r.value === "object"){
           merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
+          /* ★ 省流量（2026-12-09）：内容没变就不 upsert —— 否则每次进度推送都把 4 个月分片的
+             updated_at 全部刷新，所有设备的戳都变 → 人人重下分片。 */
+          try{ if (JSON.stringify(merged) === JSON.stringify(r.value)) continue; }catch(e){}
         }
         const to = netTimeout();
         try{
@@ -462,11 +465,22 @@ window.CloudSync = (function () {
     return { ok: true, value: merged };
   }
 
+  /* ★ 省流量（2026-12-09）：进度分片原本查两片=两次 GET；每次 GET 的响应头+CF cookie 约 800B，
+     比 48B 正文大十几倍，两个高频页面×2s 轮询就是流量大头。改成一次 in 查询同时取两片戳，
+     请求数减半；正文从 48B 变约 150B，仍然远小于一次 HTTP 头开销。 */
   async function pullStamp(key){
     if (key !== PROG_KEY) return pullStampRaw(key);
-    const ss = await Promise.all(recentMonths().map(function(ym){ return pullStampRaw(shardKey(ym)); }));
-    const valid = ss.filter(Boolean).sort();
-    return valid.length ? valid[valid.length - 1] : pullStampRaw(PROG_KEY);
+    const keys = recentMonths().map(shardKey);
+    const to = netTimeout();
+    try{
+      let q = client.from("app_data").select("key,updated_at").in("key", keys);
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      const { data, error } = await to.race(q);
+      if (error) return pullStampRaw(PROG_KEY);
+      const valid = ((data || []).map(function(x){ return x && x.updated_at; }).filter(Boolean)).sort();
+      return valid.length ? valid[valid.length - 1] : pullStampRaw(PROG_KEY);
+    }catch(e){ return pullStampRaw(PROG_KEY); }
+    finally { to.done(); }
   }
 
   async function push(key, value){
