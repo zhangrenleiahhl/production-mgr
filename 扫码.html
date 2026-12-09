@@ -16,7 +16,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261208b"></script>
+<script src="cloud-sync.js?v=20261209a"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -674,9 +674,9 @@ const $ = (id) => document.getElementById(id);
 
 const esc = SL.esc;
 
-const POLL_MS = 2000;    // 2026-11-04：0.5s->2s（用户要求统一刷新频率；render 有指纹守卫，内容没变不重绘，戳没变只查戳不费流量）
-let pullingProg = false;  // ★ 2s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261208a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const POLL_MS = 5000;    // 2026-12-09：2s->5s（免费版 5GB 流量：每个戳请求 ≈1KB 出站，2s 轮询是流量大头；5s 仍够现场实时）
+let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
+const APP_VER = "20261209a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1003,9 +1003,12 @@ async function pull(force){
     /* ★ 云端提速（2026-10-03 第三版）：进度并行优先，不等戳查询；戳只管计划大文件 */
     let planStamp = null;
     const stampTasks = [];
-    if (RECORDS.length && typeof CloudSync.pullStamp === "function"){
+    /* ★ 省流量（2026-12-09）：计划极少变，计划戳每 5 轮（25 秒）查一次即可；
+       中间轮复用本机上次的戳，保持 skipA 命中、不重复下载 925KB 计划全文。 */
+    const planTick = (window.__planStampTick = (window.__planStampTick || 0) + 1);
+    if (RECORDS.length && typeof CloudSync.pullStamp === "function" && planTick % 5 === 1){
       stampTasks.push(withTimeout(CloudSync.pullStamp(KEY_PLANS), 8000).then(s => { planStamp = s; }).catch(() => {}));
-    }
+    }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP) || localStorage.getItem("shipping_plans_stamp_v1"); }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
