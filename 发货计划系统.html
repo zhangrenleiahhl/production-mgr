@@ -20,7 +20,7 @@
      总耗时从"逐个往返"变成"一次下载完再逐个执行"。 -->
 <link rel="preload" as="script" href="supabase.min.js?v=lib&amp;h=8c36ed69">
 <link rel="preload" as="script" href="cloud-config.js?v=20260920a&amp;h=4faf2f0d">
-<link rel="preload" as="script" href="cloud-sync.js?v=20261208b&amp;h=03fc2c35">
+<link rel="preload" as="script" href="cloud-sync.js?v=20261209a&amp;h=03fc2c35">
 <link rel="preload" as="script" href="auth.js?v=20260930a&amp;h=9d9fdae3">
 <link rel="preload" as="script" href="staff-config.js?v=20260924c&amp;h=3f18049c">
 <link rel="preload" as="script" href="staff-admin.js?v=20260924a&amp;h=9326b285">
@@ -31,7 +31,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261208b&h=03fc2c35"></script>
+<script src="cloud-sync.js?v=20261209a&h=03fc2c35"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261208a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261209a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2435,7 +2435,7 @@ function reconcileSafe(manual, force){
 /* ★ 2026-11-10 实时协作核心：
    以前「发货进度」看板每 10 秒只拉进度(shipping_progress_v1)，可显示的发货单来自本机
    发布记录(shipping_plans_v1)，只靠 60 秒一次的云端校对更新 —— 大屏 3 秒就看到新发货，
-   看板却要等很久甚至一直不出现。现在每 5 秒探一次计划戳：只要云端版本 ≠ 本机已应用
+   看板却要等很久甚至一直不出现。现在每 10 秒探一次计划戳：只要云端版本 ≠ 本机已应用
    版本，立刻强制校对全文并重画。戳查不到（弱网）时每 2 分钟强制全文兜底，任何错配都自愈。 */
 let planProbeBusy = false, lastPlanForce = 0;
 async function planProbe(){
@@ -2456,11 +2456,18 @@ async function planProbe(){
     if(!due) return;
     lastPlanForce = Date.now();
     await reconcileSafe(false, true);
+    /* ★ 2026-12-09 省流量根治：force 校对内部会 push 计划 → 云端戳变成新值；
+       reconcileNow 里写入的 PLAN_APPLIED_KEY 是 push 之前拿到的旧戳。
+       不补这一下，下一轮 probe 必然判定「别人改了」→ 每轮整份推送
+       （计划 925KB + 归档 2.5MB + 两次合并拉取 ≈ 6MB），一天能白烧几百 MB。 */
+    let st2 = null;
+    try{ st2 = await Promise.race([ CloudSync.pullStamp(LS_REC), new Promise(r=>setTimeout(()=>r(null), 6000)) ]); }catch(e){}
+    if (st2){ try{ localStorage.setItem(PLAN_APPLIED_KEY, st2); }catch(e){} }
     try{ if(typeof progOpen !== "undefined" && progOpen) renderBoard(); }catch(e){}
   } finally{ planProbeBusy = false; }
 }
 
-setInterval(()=>{ try{ if(!document.hidden) reconcileSafe(false); }catch(e){} }, 20000);
+setInterval(()=>{ try{ if(!document.hidden) reconcileSafe(false); }catch(e){} }, 30000);   // 2026-12-09：20s->30s（免费版 5GB 流量：戳请求按次计费，30s 足够）
 
 document.addEventListener("visibilitychange", ()=>{ try{ if(!document.hidden){ reconcileSafe(false); planProbe(); } }catch(e){} });
 
@@ -12111,7 +12118,7 @@ function openBoard(){
   clearInterval(progTimer);
 
   /* 2026-11-10：10s → 5s；进度 + 计划戳一起探，新增发货 5 秒内自动出现 */
-  progTimer = setInterval(function(){ if(progOpen && !document.hidden){ pullProg(); planProbe(); } }, 5000);
+  progTimer = setInterval(function(){ if(progOpen && !document.hidden){ pullProg(); planProbe(); } }, 10000);   // 2026-12-09：5s->10s（省流量；看板实时性由大屏/扫码页承担）
 
 }
 
