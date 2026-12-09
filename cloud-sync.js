@@ -160,6 +160,10 @@ window.CloudSync = (function () {
           try { merged = g(JSON.stringify(value), cloudStr); }   // 签名与 pullAll 的 merge 统一：(本地, 云端) => 合并结果
           catch (e) { merged = null; }
           if (typeof merged !== "string") { setStatus("合并校验未通过，已取消本次上传", "warn"); return false; }
+          // ★★ 2026-12-09 流量止血：合并结果与云端逐字节一致 → 内容没变，绝不 upsert。
+          //   以前每次 upsert 都刷新 updated_at → 30 秒校对误判「云端变了」→ 整份拉+推（≈6MB/轮）
+          //   自我循环，一小时烧掉上百 MB。跳过写入后戳稳定，所有端戳命中、不再拉全文。
+          if (merged === cloudStr) { setStatus("无变化，跳过上传", "ok"); return true; }
           try { value = JSON.parse(merged); } catch (e) {}
         } else {
           let ca = null;
