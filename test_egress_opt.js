@@ -70,6 +70,7 @@ console.log('\n【⑥ 2026-12-09 请求数削减（每次响应头+CF cookie≈8
   const cs = read('cloud-sync.js').t;
   ok(cs.includes('select("key,updated_at").in("key", keys)'), '进度双分片戳合并为一次 in 查询（请求数减半）');
   ok(cs.includes('JSON.stringify(merged) === JSON.stringify(r.value)'), '分片内容没变不 upsert（不刷新戳、不引发全员重下）');
+  ok(cs.includes('merged === cloudStr'), '★ 引擎层保险：guard 合并结果与云端一致跳过 upsert（三键通用，切断自激）');
   const scan = read('扫码.html').t, drv = read('司机扫码.html').t;
   ok(scan.includes('const POLL_MS = 5000;'), '扫码页 2s→5s');
   ok(drv.includes('const POLL_MS = 5000;'), '司机页 2s→5s');
