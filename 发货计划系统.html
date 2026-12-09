@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261209a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261209c";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2406,10 +2406,16 @@ async function reconcileNow(manual, force){
 
   }
 
-  /* ★ 2026-11-10：本机确实合并过云端全文后，才记「已应用到哪个云端版本」。
-     共享的 shipping_plans_stamp_v1 会被同源其它页面（大屏/扫码页/viewer）提前写掉，
-     不能再拿它判断本机的发布记录有没有跟上。 */
-  try{ if(recStamp) localStorage.setItem(PLAN_APPLIED_KEY, recStamp); }catch(e){}
+  /* ★ 2026-12-09 止血：flushRec 已 push 计划/墓碑/归档 → 云端 updated_at 变成新戳。
+     以前这里回写 push 前读到的 recStamp（旧戳）→ 30 秒自动校对下一轮必然判定「云端变了」
+     → 整份拉+整份推（计划925KB+归档2.5MB+墓碑 ≈6MB/轮，30~80 秒一轮 ≈100MB/小时）。
+     push 成功后重读云端真戳再写回两个 key，戳稳定后发货页/大屏/扫码/viewer 全部跳过全文。 */
+  if(ok){
+    let stampAfter = null;
+    try{ stampAfter = await Promise.race([ CloudSync.pullStamp(LS_REC), new Promise(r=>setTimeout(()=>r(null),6000)) ]); }catch(e){}
+    const useStamp = stampAfter || recStamp;
+    try{ if(useStamp){ localStorage.setItem(PLAN_APPLIED_KEY, useStamp); localStorage.setItem("shipping_plans_stamp_v1", useStamp); } }catch(e){}
+  }
   try{ if(typeof progOpen !== "undefined" && progOpen) renderBoard(); }catch(e){}
 
   return ok;
