@@ -57,11 +57,11 @@ for (const f of ['物流大屏.html', '物流门口大屏.html']) {
   ok(t.includes('夜间 23:00–7:00 暂停省流量'), f + ' 顶部说明文案已更新');
   ok(t.includes('🌙 夜间 23:00–7:00 省流量 · 已暂停刷新'), f + ' 状态栏文案已更新');
   ok(!t.includes('23:30–7:30'), f + ' 旧文案无残留');
-  ok(t.includes('const APP_VER = "' + (f.indexOf('门口') >= 0 ? '20261208d' : '20261209b') + '";'), f + ' APP_VER 已按本轮改动 bump');
+  ok(t.includes('const APP_VER = "' + (f.indexOf('门口') >= 0 ? '20261208d' : '20261209e') + '";'), f + ' APP_VER 已按本轮改动 bump');
   ok(crlfOK(b), f + ' 纯 CRLF');
 }
 const ver = JSON.parse(read('ver.json').t);
-ok(ver.innr === '20261209b' && ver.door === '20261208d', 'ver.json innr/door = 20261209b/20261208d');
+ok(ver.innr === '20261209e' && ver.door === '20261208d', 'ver.json innr/door = 20261209e/20261208d');
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);
