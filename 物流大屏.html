@@ -1104,7 +1104,7 @@ body.mb .fold-cols{top:2px;right:4px;font-size:9px;padding:1px 6px;}
 
     <span class="k"><i style="background:#3ddc97"></i>已完成（工序走完 + 车已到）</span>
 
-    <span class="k" style="margin-left:auto">进度高的排最前 · 物流门口请用「门口大屏」保密版 · 每 3 秒自动刷新 · 夜间 23:00–7:00 暂停省流量 · 超出一屏自动慢速滚动</span>
+    <span class="k" style="margin-left:auto">进度高的排最前 · 物流门口请用「门口大屏」保密版 · 每 30 秒自动刷新 · 夜间 23:00–7:00 暂停省流量 · 超出一屏自动慢速滚动</span>
 
   </div>
 
@@ -3161,7 +3161,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261209b";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261209e";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
