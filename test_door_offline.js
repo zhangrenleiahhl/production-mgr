@@ -42,7 +42,7 @@ for(const f of ['物流大屏.html','物流门口大屏.html']){
 console.log('\n【④ 版本联动】');
 const ver=JSON.parse(read('ver.json').t);
 ok(ver.door==='20261208d'&&ver.innr==='20261209b','ver.json door=20261208d innr=20261209b',ver.door+'/'+ver.innr);
-ok(ver.ship==='20261209a'&&ver.scan==='20261209a','其它页面版本已按本轮 bump');
+ok(ver.ship==='20261209c'&&ver.scan==='20261209a','其它页面版本已按本轮 bump');
 
 console.log('\n【⑤ 内部大屏仍联网】');
 const inner=read('物流大屏.html').t;
