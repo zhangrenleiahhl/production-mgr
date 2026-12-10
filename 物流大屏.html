@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261210a"></script>
+<script src="cloud-sync.js?v=20261210c"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -1315,28 +1315,24 @@ async function pull(){
     const checkSlow = true;
     if (!checkSlow){ skipA = true; okA = true; skipDb = true; }
 
-    if (checkSlow && CloudSync.pullStamp && RECORDS.length){
-
-      try {
-
-        const st = await withTimeout(CloudSync.pullStamp(SL.KEY_PLANS), 8000);
-
-        if (st){ if (localStorage.getItem(KEY_PLANS_STAMP) === st && !(SL.planCacheSuspect && SL.planCacheSuspect())){ skipA = true; okA = true; } else newAStamp = st; }
-
-      } catch(e){}
-
+    /* ★ 2026-12-10：计划/物料/进度三路戳一次 in 查询取回（3 个 GET → 1 个），
+       每个 GET 响应头约 800B 比正文大十几倍；频率仍是你定的 30 秒，实时性不变。 */
+    let stamps = {};
+    const wantStamps = [SL.KEY_PLANS, KEY_DB, SL.KEY_PROG];
+    if (checkSlow){
+      if (CloudSync.pullStamps){
+        try { stamps = await withTimeout(CloudSync.pullStamps(wantStamps), 8000) || {}; } catch(e){}
+      } else if (CloudSync.pullStamp){
+        for (const k of wantStamps){ try { stamps[k] = await withTimeout(CloudSync.pullStamp(k), 8000); } catch(e){} }
+      }
     }
-
-    if (checkSlow && CloudSync.pullStamp && DB.length){
-
-      try {
-
-        const st = await withTimeout(CloudSync.pullStamp(KEY_DB), 8000);
-
-        if (st){ if (localStorage.getItem(KEY_DB_STAMP) === st) skipDb = true; else newDbStamp = st; }
-
-      } catch(e){}
-
+    if (checkSlow && stamps[SL.KEY_PLANS] && RECORDS.length){
+      const st = stamps[SL.KEY_PLANS];
+      if (localStorage.getItem(KEY_PLANS_STAMP) === st && !(SL.planCacheSuspect && SL.planCacheSuspect())){ skipA = true; okA = true; } else newAStamp = st;
+    }
+    if (checkSlow && stamps[KEY_DB] && DB.length){
+      const st = stamps[KEY_DB];
+      if (localStorage.getItem(KEY_DB_STAMP) === st) skipDb = true; else newDbStamp = st;
     }
 
     /* 省流量（2026-10-12）：进度也先查戳，没变就不下载全文 */
@@ -1360,22 +1356,14 @@ pollN++;
 
 
 
-    if (CloudSync.pullStamp){
-
-      try {
-
-        const st2 = await withTimeout(CloudSync.pullStamp(SL.KEY_PROG), 8000);
-
-        // ★ 记录云端进度数据的最后更新时间（无论是否 skip 都要记）
-        if (st2){
-          const ts = Date.parse(st2);
-          if (!isNaN(ts)){ cloudProgAt = ts; cloudProgAtTxt = new Date(ts).toLocaleTimeString("zh-CN", { hour12: false }); }
-        }
-
-        if (st2 && !forceProg){ if (localStorage.getItem("shipping_progress_stamp_v1") === st2) skipProg = true; else newProgStamp = st2; }
-
-      } catch(e){}
-
+    {
+      const st2 = stamps[SL.KEY_PROG];
+      // ★ 记录云端进度数据的最后更新时间（无论是否 skip 都要记）
+      if (st2){
+        const ts = Date.parse(st2);
+        if (!isNaN(ts)){ cloudProgAt = ts; cloudProgAtTxt = new Date(ts).toLocaleTimeString("zh-CN", { hour12: false }); }
+      }
+      if (st2 && !forceProg){ if (localStorage.getItem("shipping_progress_stamp_v1") === st2) skipProg = true; else newProgStamp = st2; }
     }
 
 
@@ -3161,7 +3149,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261209e";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261210c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
