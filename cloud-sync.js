@@ -505,6 +505,36 @@ window.CloudSync = (function () {
     finally { to.done(); }
   }
 
+  /* ★ 2026-12-10：多键戳一次查完。每个 GET 的响应头+cookie 约 800B，比几十字节正文大十几倍，
+     原本一轮轮询里「计划戳+物料戳+进度戳」各发一次 = 3 次；合并成一次 in 查询后请求数少 2/3。
+     进度键仍按分片取最新时间，语义与 pullStamp(PROG_KEY) 完全一致；异常时逐个回退保证正确性。 */
+  async function pullStamps(keys){
+    if (!ready || !Array.isArray(keys) || !keys.length) return {};
+    const uniq = [];
+    keys.forEach(function(k){
+      const list = (k === PROG_KEY) ? recentMonths().map(shardKey) : [k];
+      list.forEach(function(x){ if (uniq.indexOf(x) < 0) uniq.push(x); });
+    });
+    if (!uniq.length) return {};
+    const to = netTimeout();
+    try{
+      let q = client.from("app_data").select("key,updated_at").in("key", uniq);
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      const { data, error } = await to.race(q);
+      if (error) throw error;
+      const map = {};
+      (data || []).forEach(function(x){ if (x && x.key) map[x.key] = x.updated_at || null; });
+      const pv = recentMonths().map(function(ym){ return map[shardKey(ym)]; }).filter(Boolean).sort();
+      map[PROG_KEY] = pv.length ? pv[pv.length - 1] : null;
+      return map;
+    }catch(e){
+      const out = {};
+      for (const k of keys) { try { out[k] = await pullStamp(k); } catch (e2) { out[k] = null; } }
+      return out;
+    }
+    finally { to.done(); }
+  }
+
   async function push(key, value){
     if (key !== PROG_KEY) return pushRaw(key, value);
     const ok = await pushRaw(PROG_KEY, value);       // 整份照写：兼容旧版 + 兜底
@@ -515,7 +545,7 @@ window.CloudSync = (function () {
 
   return {
     init, ready: () => ready, configured,
-    pull, pullResult, pullStamp, push, autoPush, pullAll, bindStatus, setStatus, guard,
+    pull, pullResult, pullStamp, pullStamps, push, autoPush, pullAll, bindStatus, setStatus, guard,
     slimBaks,                                   // ★ 留底瘦身（自动收敛用）
     lastPullFailed: () => pullErr,      // ⚠ 共享状态，并发拉取会互相覆盖，仅兼容旧代码；新代码用 pullResult
     retryAll, lastErrorText: () => lastErrorText
