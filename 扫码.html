@@ -674,9 +674,9 @@ const $ = (id) => document.getElementById(id);
 
 const esc = SL.esc;
 
-const POLL_MS = 5000;    // 2026-12-09：2s->5s（免费版 5GB 流量：每个戳请求 ≈1KB 出站，2s 轮询是流量大头；5s 仍够现场实时）
+const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261209a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261210b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
