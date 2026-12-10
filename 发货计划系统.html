@@ -20,7 +20,7 @@
      总耗时从"逐个往返"变成"一次下载完再逐个执行"。 -->
 <link rel="preload" as="script" href="supabase.min.js?v=lib&amp;h=8c36ed69">
 <link rel="preload" as="script" href="cloud-config.js?v=20260920a&amp;h=4faf2f0d">
-<link rel="preload" as="script" href="cloud-sync.js?v=20261210c&amp;h=03fc2c35">
+<link rel="preload" as="script" href="cloud-sync.js?v=20261210e&amp;h=03fc2c35">
 <link rel="preload" as="script" href="auth.js?v=20260930a&amp;h=9d9fdae3">
 <link rel="preload" as="script" href="staff-config.js?v=20260924c&amp;h=3f18049c">
 <link rel="preload" as="script" href="staff-admin.js?v=20260924a&amp;h=9326b285">
@@ -31,7 +31,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261210c&h=03fc2c35"></script>
+<script src="cloud-sync.js?v=20261210e&h=03fc2c35"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261210c";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261210e";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2301,10 +2301,31 @@ async function reconcileNow(manual, force){
   /* ★ 省流量（2026-12-08）：墓碑全文每 20 秒必拉太费（3.4KB×1800轮/天）；
      改成先查墓碑戳（48B），戳没变就不下载全文。墓碑本身极少变，只有删除记录时更新。
      强制同步(manual/force)或查不到戳时仍拉全文，保证不漏合并别人的删除。 */
+  /* ★★★ 省流量（2026-12-10）：墓碑戳 + 计划戳原来是**串行两次请求**（先 await 墓碑戳、
+     再 await 计划戳），白等一个往返且多发一次请求（每次出站约 1.3KB）。
+     现在合成一次 pullStamps([墓碑, 计划])：1 个请求、1 个往返，
+     且走 cloud-sync 的跨标签共享缓存（同机多开标签时 0 请求）。 */
   let pDelCloud;
+  let dStamp = null;
+  if(CloudSync.pullStamps){
+    try{
+      const m = await Promise.race([
+        CloudSync.pullStamps([LS_DEL, LS_REC]),
+        new Promise(r=>setTimeout(()=>r(null), 6000))
+      ]);
+      if(m){
+        dStamp = m[LS_DEL] || null;
+        recStamp = m[LS_REC] || null;
+      }
+    }catch(e){}
+  }else{
+    /* 老引擎兜底：没有 pullStamps 就退回逐个查（行为不变） */
+    if(CloudSync.pullStamp){
+      try{ dStamp = await Promise.race([ CloudSync.pullStamp(LS_DEL), new Promise(r=>setTimeout(()=>r(null), 6000)) ]); }catch(e){}
+      try{ recStamp = await CloudSync.pullStamp(LS_REC); }catch(e){ recStamp = null; }
+    }
+  }
   if(CloudSync.pullStamp){
-    let dStamp = null;
-    try{ dStamp = await Promise.race([ CloudSync.pullStamp(LS_DEL), new Promise(r=>setTimeout(()=>r(null), 6000)) ]); }catch(e){}
     const cached = localStorage.getItem("shipping_del_stamp_v1");
     if(dStamp && cached === dStamp && !manual && !force){
       pDelCloud = Promise.resolve(null);   // 戳没变：墓碑全文跳过（本地已合并过）
@@ -2317,7 +2338,6 @@ async function reconcileNow(manual, force){
   }else{
     pDelCloud = CloudSync.pull(LS_DEL).then(function(v){ return v; }, function(){ return null; });
   }
-  if(CloudSync.pullStamp){ try{ recStamp = await CloudSync.pullStamp(LS_REC); }catch(e){ recStamp = null; } }
 
   if(!manual && !force && recStamp && !isPending() && localStorage.getItem("shipping_plans_stamp_v1") === recStamp && !(window.ScanLib && window.ScanLib.planCacheSuspect && window.ScanLib.planCacheSuspect())){
 
@@ -2410,7 +2430,13 @@ async function reconcileNow(manual, force){
      push 成功后重读云端真戳再写回两个 key，戳稳定后发货页/大屏/扫码/viewer 全部跳过全文。 */
   if(ok){
     let stampAfter = null;
-    try{ stampAfter = await Promise.race([ CloudSync.pullStamp(LS_REC), new Promise(r=>setTimeout(()=>r(null),6000)) ]); }catch(e){}
+    /* ★ 必须拿**真值**（2026-12-10）：push 之后云端戳已经变了，
+       走共享缓存会拿到 push 之前的旧戳 → 下一轮又判定「云端变了」→ 自激回归。
+       所以用 pullStampFresh 强制绕过缓存读云端此刻的真实戳。 */
+    try{
+      const fr = (CloudSync.pullStampFresh ? CloudSync.pullStampFresh(LS_REC) : CloudSync.pullStamp(LS_REC));
+      stampAfter = await Promise.race([ fr, new Promise(r=>setTimeout(()=>r(null),6000)) ]);
+    }catch(e){}
     const useStamp = stampAfter || recStamp;
     try{ if(useStamp){ localStorage.setItem(PLAN_APPLIED_KEY, useStamp); localStorage.setItem("shipping_plans_stamp_v1", useStamp); } }catch(e){}
   }
@@ -2442,18 +2468,25 @@ function reconcileSafe(manual, force){
    看板却要等很久甚至一直不出现。现在每 10 秒探一次计划戳：只要云端版本 ≠ 本机已应用
    版本，立刻强制校对全文并重画。戳查不到（弱网）时每 2 分钟强制全文兜底，任何错配都自愈。 */
 let planProbeBusy = false, lastPlanForce = 0;
-async function planProbe(){
+async function planProbe(batch){
   if(planProbeBusy) return;
   planProbeBusy = true;
   try{
     if(!(window.CloudSync && CloudSync.ready())) return;
     let st = null;
     try{
-      if (typeof CloudSync.pullStamp !== "function") return;
-      st = await Promise.race([
-        CloudSync.pullStamp(LS_REC),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 6000))
-      ]);
+      if (batch && typeof batch.then === "function"){
+        const m = await Promise.race([
+          batch,
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 6000))
+        ]);
+        st = (m && m[LS_REC]) || null;
+      }else if (typeof CloudSync.pullStamp === "function"){
+        st = await Promise.race([
+          CloudSync.pullStamp(LS_REC),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 6000))
+        ]);
+      }else return;
     }catch(e){ st = null; }
     let applied = null; try{ applied = localStorage.getItem(PLAN_APPLIED_KEY); }catch(e){}
     const due = !st ? (Date.now() - lastPlanForce > 120000) : (applied !== st);
@@ -2465,12 +2498,23 @@ async function planProbe(){
        不补这一下，下一轮 probe 必然判定「别人改了」→ 每轮整份推送
        （计划 925KB + 归档 2.5MB + 两次合并拉取 ≈ 6MB），一天能白烧几百 MB。 */
     let st2 = null;
-    try{ st2 = await Promise.race([ CloudSync.pullStamp(LS_REC), new Promise(r=>setTimeout(()=>r(null), 6000)) ]); }catch(e){}
+    /* ★ 必须拿**真值**（2026-12-10）：这里要的是 push 之后云端此刻的真实戳，
+       走共享缓存会拿到 push 之前的旧值 → 判定「云端又变了」→ 每轮整份推送自激。
+       所以用 pullStampFresh 强制绕过缓存。 */
+    try{
+      const fr = (CloudSync.pullStampFresh ? CloudSync.pullStampFresh(LS_REC) : CloudSync.pullStamp(LS_REC));
+      st2 = await Promise.race([ fr, new Promise(r=>setTimeout(()=>r(null), 6000)) ]);
+    }catch(e){}
     if (st2){ try{ localStorage.setItem(PLAN_APPLIED_KEY, st2); }catch(e){} }
     try{ if(typeof progOpen !== "undefined" && progOpen) renderBoard(); }catch(e){}
   } finally{ planProbeBusy = false; }
 }
 
+/* ★★★ 省流量（2026-12-10）：planProbe 的周期 20s → 30s，与 reconcileNow 对齐。
+   两者查的是**同一个键**（LS_REC 计划戳），周期对齐后必然落在同一个 10 秒缓存窗口里
+   → 同机多开标签时后查的那个直接 0 请求复用。
+   实时性不受影响：reconcileNow 本身也在查同一个戳、也会在戳变化时拉全文，
+   「发现别人改了计划」的能力完全保留。 */
 setInterval(()=>{ try{ if(!document.hidden) reconcileSafe(false); }catch(e){} }, 30000);   // 2026-12-09：20s->30s（免费版 5GB 流量：戳请求按次计费，30s 足够）
 
 document.addEventListener("visibilitychange", ()=>{ try{ if(!document.hidden){ reconcileSafe(false); planProbe(); } }catch(e){} });
@@ -2601,7 +2645,7 @@ async function cleanDupRecs(){
 
 const OWN_KEY_PREFIX = ["shipping_", "order_mgmt_", "omg_"];  // ★ omg_=订单管理系统（含南区库库存），不可当外来清理
 
-const OWN_KEYS = ["last_client_tab", "last_backup", "auto_backup"];
+const OWN_KEYS = ["last_client_tab", "last_backup", "auto_backup", "cloud_stamp_cache_v1"];
 
 const FOREIGN_KEEP_DEFAULT = { "auto_sched_v2": 1 };   // 可能还在别的工具里用着 → 默认不勾
 
@@ -11347,7 +11391,7 @@ function progStatsOf(rec){
 
 
 
-async function pullProg(){
+async function pullProg(batch){
 
   if(!SLB) return false;
 
@@ -11379,7 +11423,16 @@ async function pullProg(){
 
         try{
 
-          const pst = await CloudSync.pullStamp(SLB.KEY_PROG);
+          /* ★ 省流量（2026-12-10）：batch 是本轮与 planProbe 一起批量查好的戳，
+             直接复用 → 这一轮不用再单独发一次进度戳请求。 */
+          let pst = null;
+          if(batch && typeof batch.then === "function"){
+            try{
+              const m = await Promise.race([ batch, new Promise(r=>setTimeout(()=>r(null), 4000)) ]);
+              pst = (m && m[SLB.KEY_PROG]) || null;
+            }catch(e){ pst = null; }
+          }
+          if(!pst) pst = await CloudSync.pullStamp(SLB.KEY_PROG);
 
           if(pst){ if(localStorage.getItem("shipping_progress_stamp_v1") === pst){ skipProg = true; } else { newProgStamp = pst; } }
 
@@ -12122,7 +12175,17 @@ function openBoard(){
   clearInterval(progTimer);
 
   /* 2026-11-10：10s → 5s；进度 + 计划戳一起探，新增发货 5 秒内自动出现 */
-  progTimer = setInterval(function(){ if(progOpen && !document.hidden){ pullProg(); planProbe(); } }, 20000);   // 2026-12-10：10s->20s（均衡档省流量；看板实时性由大屏/扫码页承担）
+  /* ★★★ 省流量（2026-12-10）：pullProg 要查进度戳、planProbe 要查计划戳 ——
+     两个不同的键，但同一轮里背靠背发两个请求（各约 1.3KB 出站）。
+     现在先一次性批量查两个戳（1 个请求），两边共用同一份结果 → 请求数减半。 */
+  progTimer = setInterval(function(){
+    if(progOpen && !document.hidden){
+      let batch = null;
+      try{ if(CloudSync.pullStamps) batch = CloudSync.pullStamps([SLB.KEY_PROG, LS_REC]); }catch(e){}
+      pullProg(batch);
+      planProbe(batch);
+    }
+  }, 30000);   // 2026-12-10：10s->20s->30s（省流量：与 reconcile 周期对齐，共用同一份戳缓存；看板实时性由大屏/扫码页承担）
 
 }
 
