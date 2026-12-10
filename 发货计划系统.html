@@ -20,7 +20,7 @@
      总耗时从"逐个往返"变成"一次下载完再逐个执行"。 -->
 <link rel="preload" as="script" href="supabase.min.js?v=lib&amp;h=8c36ed69">
 <link rel="preload" as="script" href="cloud-config.js?v=20260920a&amp;h=4faf2f0d">
-<link rel="preload" as="script" href="cloud-sync.js?v=20261210f&amp;h=ce98b7c1">
+<link rel="preload" as="script" href="cloud-sync.js?v=20261210g&amp;h=ce98b7c1">
 <link rel="preload" as="script" href="auth.js?v=20260930a&amp;h=9d9fdae3">
 <link rel="preload" as="script" href="staff-config.js?v=20260924c&amp;h=3f18049c">
 <link rel="preload" as="script" href="staff-admin.js?v=20260924a&amp;h=9326b285">
@@ -31,7 +31,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261210f&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261210g&h=ce98b7c1"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261210f";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261210g";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2455,7 +2455,7 @@ async function reconcileNow(manual, force){
      改用本页私戳 PLAN_APPLIED_KEY（只跟「本机已应用的那份内容」绑定），
      共享戳只写不读，别人怎么改都不影响本页的跳过判断。 */
   let appliedShip = null;
-  try{ appliedShip = localStorage.getItem(PLAN_APPLIED_KEY) || localStorage.getItem("shipping_plans_stamp_v1"); }catch(e){}
+  try{ appliedShip = localStorage.getItem(PLAN_APPLIED_KEY); }catch(e){}
   if(!manual && !force && recStamp && !isPending() && appliedShip === recStamp && !(window.ScanLib && window.ScanLib.planCacheSuspect && window.ScanLib.planCacheSuspect())){
 
     try{
@@ -2473,6 +2473,11 @@ async function reconcileNow(manual, force){
       }
 
     }catch(e){}
+
+    /* ★ 2026-12-10：短路也要把私戳续上。私戳不落 → 永远是 null → 只能靠共享戳兜底，
+       而共享戳会被别的页面改写 → 私戳的保护形同虚设（实测 shipApplied=null）。
+       recStamp 就是云端当前戳，也就是「本机已应用的那份内容」对应的戳。 */
+    try{ localStorage.setItem(PLAN_APPLIED_KEY, recStamp); localStorage.setItem("shipping_plans_stamp_v1", recStamp); }catch(e){}
 
     return true;                                   // 计划没变：本轮无事可做（墓碑已并）
 
