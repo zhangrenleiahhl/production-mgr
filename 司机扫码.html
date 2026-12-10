@@ -7,7 +7,7 @@
 <title>铸运通发货协作系统 · 司机到车登记</title>
 <script src="supabase.min.js"></script>
 <script src="cloud-config.js"></script>
-<script src="cloud-sync.js?v=20261210a"></script>
+<script src="cloud-sync.js?v=20261210c"></script>
 <script src="scan-lib.js?v=20261030a"></script>
 <style>
   /* ==========================================================================
@@ -161,7 +161,7 @@ const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够司机实时，点车已到即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261210b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const APP_VER = "20261210c";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
@@ -246,18 +246,25 @@ async function pull(force){
     /* ★ 省流量（2026-12-09）：计划/物料极少变，戳每 5 轮（25 秒）查一次；
        中间轮复用本机上次的戳，保持 skipA/skipDb 命中、不重复下载全文。 */
     const slowTick = (window.__slowStampTick = (window.__slowStampTick || 0) + 1);
+    /* ★ 2026-12-10：进度/计划/物料戳一次 in 查询取回（3 个 GET → 1 个）；
+       计划/物料戳仍每 5 轮查一次，中间轮复用本机戳。 */
+    const wantStampKeys = (slowTick % 5 === 1) ? [KEY_PROG, KEY_PLANS, SL.KEY_DB] : [KEY_PROG];
+    const pAllStamps = CloudSync.pullStamps
+      ? withTimeout(CloudSync.pullStamps(wantStampKeys), 4000).catch(function(){ return {}; })
+      : Promise.all(wantStampKeys.map(function(k){ return withTimeout((typeof CloudSync.pullStamp === "function" ? CloudSync.pullStamp(k) : Promise.resolve(null)), 4000).then(function(v){ return [k,v]; }, function(){ return [k,null]; }); }))
+          .then(function(ps){ var m={}; ps.forEach(function(p){ m[p[0]]=p[1]; }); return m; }, function(){ return {}; });
     if (RECORDS.length && slowTick % 5 === 1){
-      stampTasks.push(withTimeout(CloudSync.pullStamp(KEY_PLANS), 8000).then(s => { planStamp = s; }).catch(() => {}));
+      stampTasks.push(pAllStamps.then(function(m){ planStamp = m[KEY_PLANS] || null; }));
     }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP); }catch(e){} }
     if (DB.length && slowTick % 5 === 1){
-      stampTasks.push(withTimeout(CloudSync.pullStamp(SL.KEY_DB), 8000).then(s => { dbStamp = s; }).catch(() => {}));
+      stampTasks.push(pAllStamps.then(function(m){ dbStamp = m[SL.KEY_DB] || null; }));
     }else if (DB.length){ try{ dbStamp = localStorage.getItem(KEY_DB_STAMP); }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
       let newPStamp = null;
       try {
-        const pst = await withTimeout(CloudSync.pullStamp(KEY_PROG), 1500);
+        const pst = await pAllStamps.then(function(m){ return m[KEY_PROG] || null; });
         if (pst){
           if (localStorage.getItem("shipping_progress_stamp_v1") === pst){ okP = true; render(); return; }
           /* ★ 省流量（2026-12-08）：进度全文 494KB，戳频繁变时 2s 一轮会反复下载。
