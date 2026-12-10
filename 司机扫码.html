@@ -159,9 +159,9 @@ const KEY_PLANS = SL.KEY_PLANS, KEY_PROG = SL.KEY_PROG, KEY_DEL = SL.KEY_DEL, KE
 const KEY_PLANS_STAMP = "shipping_plans_stamp_v1", KEY_DB_STAMP = "shipping_db_stamp_v1", KEY_PROG_STAMP = "shipping_progress_stamp_v1";
 const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
-const POLL_MS = 5000;    // 2026-12-09：2s->5s（免费版 5GB 流量：每个戳请求 ≈1KB 出站，2s 轮询是流量大头；5s 仍够司机实时）
+const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够司机实时，点车已到即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261209a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const APP_VER = "20261210b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
