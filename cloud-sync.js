@@ -214,6 +214,33 @@ window.CloudSync = (function () {
     finally { to.done(); }
   }
 
+  /* ★★ 直接写入（2026-12-10 省流量）：**不走**「先拉云端合并」的护栏。
+     适用场景：调用方自己已经拉过云端、已经合并好、就是要写回这份合并结果。
+     典型：发货计划系统的归档区（2.39MB）——它本来就必须「先拉再合并」，
+     若再走护栏，一次 flushRec 会把归档**拉两遍**（自己一遍 + 护栏一遍），
+     线上 348KB × 2 ≈ 700KB/次，30 秒一轮就是几十 MB/天。
+     ⚠ 调用方必须自己保证「已经拉过云端并合并过」——否则会整份覆盖云端。
+     ⚠ 也必须自己保证「拉不到云端就不推」（护栏的这条保护在这里没有）。 */
+  async function pushDirect(key, value){
+    if (!ready) return false;
+    pushedKeys.add(key);
+    const to = netTimeout();
+    try {
+      let q = client.from("app_data")
+        .upsert({ key: key, value: value, updated_at: new Date().toISOString() });
+      try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+      const { error } = await to.race(q);
+      if (error) { setStatusErr("同步失败", error); return false; }
+      setStatus("已同步 ☁", "ok");
+      return true;
+    } catch (e) {
+      const aborted = (e && (e.name === "AbortError" || e.message === "AbortError"));
+      if (aborted) { setStatus("上传超时，已存本机，正在重试", "warn"); return false; }
+      setStatusErr("同步失败", e); return false;
+    }
+    finally { to.done(); }
+  }
+
   // 改动后防抖上传（读取当前 localStorage 值）
   function autoPush(key) {
     if (!ready) return;
@@ -467,13 +494,18 @@ window.CloudSync = (function () {
     try { local = localStorage.getItem(PROG_KEY); } catch (e) {}
     const hasLocal = !!local && local !== "{}" && local !== "null";
     if (!hasLocal) return pullResultRaw(PROG_KEY);   // 新设备：整份兜底（一次）
-    const rs = await Promise.all(recentMonths().map(function(ym){ return pullResultRaw(shardKey(ym)); }));
-    if (rs.some(function(r){ return !r.ok; })) return pullResultRaw(PROG_KEY);
-    if (rs.every(function(r){ return !r.value; })){
-      /* ★ 分片自愈（2026-12-08）：分片只在扫码/司机页写进度时才生成，
-         发布后若无人点「货好」，所有设备一直回退整份 494KB，优化等于零。
-         这里用本机已有的完整缓存一次性建立分片（写操作后台异步、不阻塞本次读取），
-         下次读取就能走当月+上月小分片。多台设备同时建立也安全：pushShards 先拉云端再合并。 */
+    const months = recentMonths();
+    const rs = await Promise.all(months.map(function(ym){ return pullResultRaw(shardKey(ym)); }));
+    /* ★ 分片自愈（2026-12-08）：分片只在扫码/司机页写进度时才生成，
+       发布后若无人点「货好」，所有设备一直回退整份 494KB，优化等于零。
+       这里用本机已有的完整缓存一次性建立分片（写操作后台异步、不阻塞本次读取），
+       下次读取就能走当月+上月小分片。多台设备同时建立也安全：pushShards 先拉云端再合并。 */
+    if (rs.every(function(r){ return r.ok && !r.value; })){
+      /* 分片全都「拉成功但没数据」= 云端还没建过分片（老设备 / 刚上线这套分片）。
+         这里必须拉整份拿**云端真数据**（本机缓存可能比云端旧），
+         并用整份在后台建立分片，下次就能走小分片。
+         ★ 注意用 r.ok && 区分「拉失败」和「确实没数据」：
+           拉失败的情况在下面用本机缓存兜底，绝不为了网络抖动去烧 511KB。 */
       try{
         const full = JSON.parse(local);
         if (full && typeof full === "object" && Object.keys(full).length){
@@ -482,9 +514,31 @@ window.CloudSync = (function () {
       }catch(e){}
       return pullResultRaw(PROG_KEY);
     }
+    /* ★★★ 省流量根治（2026-12-10）：分片拉失败时**绝不退化成拉 511KB 整份**。
+       以前 `rs.some(r => !r.ok)` 就整份兜底 —— 手机弱网下分片请求超时很正常，
+       于是每隔几秒就白烧一次 511KB（线上 ~74KB），一天下来几百 MB。
+       现在：分片失败 → 用本机缓存里那一月的分片顶上（进度只是慢一点，数据不丢）；
+       本机也没有 → 才退回整份（一次性兜底）。
+       ★ 返回值带 stale:1 表示「这是本机缓存兜底，不是云端最新」——
+         调用方必须据此**不写进度戳**，否则会误以为已是最新、之后云端真变了也不再拉。 */
+    const localSh = (function(){ try { return splitProgByMonth(JSON.parse(local || "{}")); }catch(e){ return null; } })();
+    let allShardOk = true;
+    rs.forEach(function(r, i){
+      if (r.ok) return;
+      const part = localSh ? localSh[months[i]] : null;
+      if (part && Object.keys(part).length){ r.ok = true; r.value = part; r.stale = 1; }
+      else allShardOk = false;
+    });
+    if (!allShardOk){
+      /* 分片全拿不到 + 本机也没备份：只能整份兜底（新设备第一次）。
+         ★ 本机有缓存时优先用缓存（stale），绝不为了「新鲜」烧 511KB。 */
+      try { const v = JSON.parse(local); if (v && typeof v === "object" && Object.keys(v).length) return { ok: true, value: v, stale: 1 }; }catch(e){}
+      return pullResultRaw(PROG_KEY);
+    }
     let merged = {};
     rs.forEach(function(r){ if (r.value && typeof r.value === "object") merged = mergeProgShards(merged, r.value); });
-    return { ok: true, value: merged };
+    const stale = rs.some(function(r){ return r.stale; }) ? 1 : 0;
+    return { ok: true, value: merged, stale: stale };
   }
 
   /* ★ 2026-12-09：进度分片原本查两片=两次 GET；每次 GET 的响应头+CF cookie 约 800B，
@@ -699,7 +753,8 @@ window.CloudSync = (function () {
 
   return {
     init, ready: () => ready, configured,
-    pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, autoPush, pullAll, bindStatus, setStatus, guard,
+    pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, pushDirect, autoPush, pullAll, bindStatus, setStatus, guard,
+    canonStr,                                 // ★ 规范化比较（jsonb 会重排 key，逐字节永远不等）
     slimBaks,                                   // ★ 留底瘦身（自动收敛用）
     lastPullFailed: () => pullErr,      // ⚠ 共享状态，并发拉取会互相覆盖，仅兼容旧代码；新代码用 pullResult
     retryAll, lastErrorText: () => lastErrorText
