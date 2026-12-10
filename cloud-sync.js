@@ -44,6 +44,23 @@ window.CloudSync = (function () {
     });
   }
 
+  // ★★ 规范化内容指纹（2026-12-10，根治 egress 自激）：
+  //   PostgreSQL jsonb 会把对象 key 重排（实测云端顺序 ≠ 字典序），
+  //   所以「内容完全相同」的两次写入 JSON.stringify 结果可能不同 → 逐字节比较失效，
+  //   每次校对都判定「云端变了」→ 整份拉 + 整份推（计划747KB+归档2.1MB），一小时烧上百 MB。
+  //   canon 递归把对象 key 排序（数组保序，业务顺序有意义），让语义一致的内容得到同一字符串。
+  function canon(x){
+    if (Array.isArray(x)) return "[" + x.map(canon).join(",") + "]";
+    if (x && typeof x === "object"){
+      const ks = Object.keys(x).sort();
+      return "{" + ks.map(function(k){ return JSON.stringify(k) + ":" + canon(x[k]); }).join(",") + "}";
+    }
+    return JSON.stringify(x);
+  }
+  function canonStr(s){
+    try { return canon(JSON.parse(s)); } catch(e) { return s; }   // 解析不了就退回原串比较，绝不误判为相同
+  }
+
   // ★★ 网络请求硬超时（2026-11-30，根治"手机点了货好、大屏一个多小时没反应"）
   //   背景：手机在弱网/切网/信号盲区时，fetch 可能长时间挂起不返回也不报错。
   //   以前 push() 里的两次网络请求（先拉云端做合并护栏、再 upsert）都没有超时，
@@ -163,7 +180,8 @@ window.CloudSync = (function () {
           // ★★ 2026-12-09 流量止血：合并结果与云端逐字节一致 → 内容没变，绝不 upsert。
           //   以前每次 upsert 都刷新 updated_at → 30 秒校对误判「云端变了」→ 整份拉+推（≈6MB/轮）
           //   自我循环，一小时烧掉上百 MB。跳过写入后戳稳定，所有端戳命中、不再拉全文。
-          if (merged === cloudStr) { setStatus("无变化，跳过上传", "ok"); return true; }
+          // ★ 2026-12-10：用规范化比较替代逐字节——jsonb 会重排 key，逐字节永远不等。
+          if (canonStr(merged) === canonStr(cloudStr)) { setStatus("无变化，跳过上传", "ok"); return true; }
           try { value = JSON.parse(merged); } catch (e) {}
         } else {
           let ca = null;
