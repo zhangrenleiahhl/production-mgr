@@ -487,27 +487,112 @@ window.CloudSync = (function () {
     return { ok: true, value: merged };
   }
 
-  /* ★ 省流量（2026-12-09）：进度分片原本查两片=两次 GET；每次 GET 的响应头+CF cookie 约 800B，
+  /* ★ 2026-12-09：进度分片原本查两片=两次 GET；每次 GET 的响应头+CF cookie 约 800B，
      比 48B 正文大十几倍，两个高频页面×2s 轮询就是流量大头。改成一次 in 查询同时取两片戳，
-     请求数减半；正文从 48B 变约 150B，仍然远小于一次 HTTP 头开销。 */
+     请求数减半；正文从 48B 变约 150B，仍然远小于一次 HTTP 头开销。
+     ★ 2026-12-10：单键也走共享缓存（同机多标签不再重复查同一个戳）。 */
   async function pullStamp(key){
-    if (key !== PROG_KEY) return pullStampRaw(key);
-    const keys = recentMonths().map(shardKey);
+    /* 共享缓存命中 → 0 请求 */
+    const rawKeys = (key === PROG_KEY) ? recentMonths().map(shardKey) : [key];
+    const c = stampFromCache(rawKeys);
+    if (c.hitAll) return (key === PROG_KEY) ? progStampFrom(c.value) : (c.value[key] !== undefined ? c.value[key] : null);
+
+    if (key !== PROG_KEY){
+      const v = await pullStampRaw(key);
+      /* 只缓存「查到了值」的；查不到（null）可能是网络问题，不写缓存 */
+      if (v) { const raw = {}; raw[key] = v; writeStampCache(raw); }
+      return v;
+    }
+    const keys = rawKeys;
     const to = netTimeout();
     try{
       let q = client.from("app_data").select("key,updated_at").in("key", keys);
       try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
       const { data, error } = await to.race(q);
       if (error) return pullStampRaw(PROG_KEY);
-      const valid = ((data || []).map(function(x){ return x && x.updated_at; }).filter(Boolean)).sort();
+      const raw = {};
+      (data || []).forEach(function(x){ if (x && x.key) raw[x.key] = x.updated_at || null; });
+      const valid = Object.keys(raw).map(function(k){ return raw[k]; }).filter(Boolean).sort();
+      if (valid.length) writeStampCache(raw);
       return valid.length ? valid[valid.length - 1] : pullStampRaw(PROG_KEY);
     }catch(e){ return pullStampRaw(PROG_KEY); }
     finally { to.done(); }
   }
 
-  /* ★ 2026-12-10：多键戳一次查完。每个 GET 的响应头+cookie 约 800B，比几十字节正文大十几倍，
-     原本一轮轮询里「计划戳+物料戳+进度戳」各发一次 = 3 次；合并成一次 in 查询后请求数少 2/3。
-     进度键仍按分片取最新时间，语义与 pullStamp(PROG_KEY) 完全一致；异常时逐个回退保证正确性。 */
+  /* ★★★ 2026-12-10 戳共享缓存（流量根治第二刀）：
+     实测每个戳查询请求出站 ≈1.3KB（正文只有 48–148B，其余全是 938B 响应头 + 291B
+     Cloudflare __cf_bm cookie）。**流量 = 请求次数 × 1.3KB，与数据量无关**。
+     全站约 6.6 万次/天 ≈ 96MB/天，与账单吻合。
+
+     优化：戳（updated_at）是「全站所有页面都要问的同一个问题」——
+     「云端数据变了吗？」。同一台电脑开多个标签（发货页 + 看板 + 大屏）时，
+     每个标签各自发请求问同一件事，纯属重复消耗。
+
+     这里把戳结果放进 localStorage 做跨标签共享：
+       · 10 秒 TTL 内 → 直接复用别人查过的结果，0 请求
+       · 任何标签查到新戳 → 写 localStorage → 其它标签 storage 事件即时获知
+       · 失败不写缓存（下次照常重试，不会卡在错误状态）
+       · 同标签并发调用合并成 1 个请求（Promise 去重）
+     预期：同机多开标签的请求数降到 1/N，实时性不变（TTL 只有 10 秒，
+     远小于各页 20–60 秒的轮询周期，不会拖慢数据刷新）。 */
+  const STAMP_CACHE_KEY = "cloud_stamp_cache_v1";
+  const STAMP_TTL_MS = 10000;          // 10 秒：远小于各页轮询周期，不影响实时性
+  let stampInflight = null;            // 同标签并发去重：{keys:"a|b", promise:Promise}
+  let stampCacheMem = {};              // 本标签内存缓存（避免每次都读 localStorage）
+
+  function readStampCache(){
+    try{
+      const raw = localStorage.getItem(STAMP_CACHE_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || !o.m || typeof o.m !== "object") return null;
+      if (!o.at || (Date.now() - o.at) > STAMP_TTL_MS) return null;   // 过期
+      return o;
+    }catch(e){ return null; }
+  }
+
+  function writeStampCache(map){
+    if (!map) return;
+    /* ★ 合并而不是覆盖：不同标签查的是不同键（计划戳 / 进度戳 / 物料戳…），
+       覆盖会把别的标签刚查到的戳冲掉 → 它下次还得重查，白白多发请求。
+       这里合并成一个表，时间戳取「本次写入」的时刻。 */
+    let prev = null;
+    try { const raw = localStorage.getItem(STAMP_CACHE_KEY); if (raw) prev = JSON.parse(raw); }catch(e){}
+    let merged = {};
+    if (prev && prev.m && typeof prev.m === "object" && prev.at && (Date.now() - prev.at) <= STAMP_TTL_MS){
+      merged = prev.m;
+    }
+    for (const k in map) merged[k] = map[k];
+    const o = { at: Date.now(), m: merged };
+    stampCacheMem = o;
+    try { localStorage.setItem(STAMP_CACHE_KEY, JSON.stringify(o)); }catch(e){}
+  }
+
+  /* 从缓存里取指定键的戳；返回 {hitAll, hitPart, value}
+     hitAll=true → 全部命中，0 请求直接用
+     hitPart    → 部分命中，调用方只需补查缺的键 */
+  function stampFromCache(keys){
+    const c = readStampCache();
+    if (!c) return { hitAll:false, hitPart:false, value:{} };
+    const out = {}, missing = [];
+    for (const k of keys){
+      if (k in c.m) out[k] = c.m[k]; else missing.push(k);
+    }
+    return { hitAll: !missing.length, hitPart: !!Object.keys(out).length, value:out, missing:missing };
+  }
+
+  /* 别的标签页查到了新戳 → 通过 storage 事件同步进本标签内存缓存 */
+  function onStampCacheEvent(e){
+    if (!e || e.key !== STAMP_CACHE_KEY) return;
+    try{
+      const o = JSON.parse(e.newValue || "null");
+      if (o && o.m && o.at && (Date.now() - o.at) <= STAMP_TTL_MS) stampCacheMem = o;
+    }catch(e){}
+  }
+  if (typeof window !== "undefined" && window.addEventListener){
+    try { window.addEventListener("storage", onStampCacheEvent); }catch(e){}
+  }
+
   async function pullStamps(keys){
     if (!ready || !Array.isArray(keys) || !keys.length) return {};
     const uniq = [];
@@ -516,22 +601,91 @@ window.CloudSync = (function () {
       list.forEach(function(x){ if (uniq.indexOf(x) < 0) uniq.push(x); });
     });
     if (!uniq.length) return {};
+
+    /* ① 先看共享缓存：全部命中就 0 请求直接返回 */
+    const c = stampFromCache(uniq);
+    if (c.hitAll){
+      const map = {};
+      keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(c.value) : (c.value[k] !== undefined ? c.value[k] : null); });
+      return map;
+    }
+    /* ①' 部分命中：只补查缺的键，命中过的直接复用（省掉整轮重查） */
+    const needKeys = c.hitPart ? c.missing : uniq;
+    if (!needKeys.length){
+      const map = {};
+      keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(c.value) : (c.value[k] !== undefined ? c.value[k] : null); });
+      return map;
+    }
+
+    /* ② 同标签并发去重：已有请求在飞就等它，不重复发。
+       ⚠ 只有「要查的键集合完全相同」才能复用同一个在飞请求 ——
+       否则会拿到键对不上的结果。键不同就各发各的。 */
+    if (stampInflight && stampInflight.keys === needKeys.join("|")) return stampInflight.promise;
+
+    const myKeys = needKeys.join("|");
+    let promise = null;
+    promise = (async function(){
+      const to = netTimeout();
+      try{
+        let q = client.from("app_data").select("key,updated_at").in("key", needKeys);
+        try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+        const { data, error } = await to.race(q);
+        if (error) throw error;
+        const raw = {};
+        (data || []).forEach(function(x){ if (x && x.key) raw[x.key] = x.updated_at || null; });
+        /* 写共享缓存（合并写，不覆盖别人查到的键） */
+        writeStampCache(raw);
+        /* 本次要返回的完整结果 = 缓存里原有的 + 本次新查的 */
+        const all = {};
+        if (c.hitPart) for (const k in c.value) all[k] = c.value[k];
+        for (const k in raw) all[k] = raw[k];
+        const map = {};
+        keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(all) : (all[k] !== undefined ? all[k] : null); });
+        return map;
+      }catch(e){
+        const out = {};
+        for (const k of keys) { try { out[k] = await pullStamp(k); } catch (e2) { out[k] = null; } }
+        return out;
+      }
+      finally { to.done(); if (stampInflight && stampInflight.promise === promise) stampInflight = null; }
+    })();
+    stampInflight = { keys: myKeys, promise: promise };
+    return promise;
+  }
+
+  /* 从原始分片戳里取进度键的最新戳（与 pullStamp(PROG_KEY) 语义一致） */
+  function progStampFrom(raw){
+    const pv = recentMonths().map(function(ym){ return raw[shardKey(ym)]; }).filter(Boolean).sort();
+    return pv.length ? pv[pv.length - 1] : null;
+  }
+
+  /* ★ 强制绕过缓存拿真值（2026-12-10）：
+     有一类场景**必须**拿到云端此刻的真实戳，不能用缓存里的旧值 ——
+     比如 push 之后回读「云端现在的版本号」，用来判断自愈是否完成。
+     拿到旧值 → 判定「云端又变了」→ 每轮整份推送（计划 925KB + 归档 2.5MB），
+     一天白烧几百 MB（这正是 2026-12-09 踩过的坑）。
+     用法：CloudSync.pullStampFresh(key)。 */
+  async function pullStampFresh(key){
+    if (key !== PROG_KEY){
+      const v = await pullStampRaw(key);
+      if (v) { const raw = {}; raw[key] = v; writeStampCache(raw); }   // 刷新共享缓存
+      return v;
+    }
+    const keys = recentMonths().map(shardKey);
     const to = netTimeout();
     try{
-      let q = client.from("app_data").select("key,updated_at").in("key", uniq);
+      let q = client.from("app_data").select("key,updated_at").in("key", keys);
       try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
       const { data, error } = await to.race(q);
-      if (error) throw error;
-      const map = {};
-      (data || []).forEach(function(x){ if (x && x.key) map[x.key] = x.updated_at || null; });
-      const pv = recentMonths().map(function(ym){ return map[shardKey(ym)]; }).filter(Boolean).sort();
-      map[PROG_KEY] = pv.length ? pv[pv.length - 1] : null;
-      return map;
-    }catch(e){
-      const out = {};
-      for (const k of keys) { try { out[k] = await pullStamp(k); } catch (e2) { out[k] = null; } }
-      return out;
-    }
+      if (error) return pullStampRaw(PROG_KEY);
+      const raw = {};
+      (data || []).forEach(function(x){ if (x && x.key) raw[x.key] = x.updated_at || null; });
+      const valid = Object.keys(raw).map(function(k){ return raw[k]; }).filter(Boolean).sort();
+      /* ★ 拿到真值后顺手刷新共享缓存：否则同机其它标签还拿着旧戳，
+         会继续判定「云端变了」→ 反复拉全文。刷新后它们直接复用新戳。 */
+      if (valid.length) writeStampCache(raw);
+      return valid.length ? valid[valid.length - 1] : pullStampRaw(PROG_KEY);
+    }catch(e){ return pullStampRaw(PROG_KEY); }
     finally { to.done(); }
   }
 
@@ -545,7 +699,7 @@ window.CloudSync = (function () {
 
   return {
     init, ready: () => ready, configured,
-    pull, pullResult, pullStamp, pullStamps, push, autoPush, pullAll, bindStatus, setStatus, guard,
+    pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, autoPush, pullAll, bindStatus, setStatus, guard,
     slimBaks,                                   // ★ 留底瘦身（自动收敛用）
     lastPullFailed: () => pullErr,      // ⚠ 共享状态，并发拉取会互相覆盖，仅兼容旧代码；新代码用 pullResult
     retryAll, lastErrorText: () => lastErrorText
