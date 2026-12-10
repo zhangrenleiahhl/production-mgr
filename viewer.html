@@ -817,13 +817,14 @@ function init(){
 
   load();
 
-  setInterval(() => load(false), 30000);   // 2026-12-09：15s->30s（免费版 5GB：每个戳请求≈1KB 出站； viewer 只读展示，30s 足够）
+  setInterval(() => load(false), 60000);   // 2026-12-10：30s->60s（均衡档省流量；viewer 只读展示，60s 足够，切回/聚焦仍立即拉）
 
   // 从别的页签切回来 → 立刻拉一次，保证看到的是最新
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
   window.addEventListener("focus", () => { if (!document.hidden) load(false); });   // 窗口重新获得焦点也立刻刷新（2026-10-15）
-  if (SL.verWatch) SL.verWatch();   // 线上版本自检：版本变了自动重载（2026-10-15）
+  var VIEWER_VER = "20261210b";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
+  if (SL.verWatch) SL.verWatch({ field: "viewer", pageVer: VIEWER_VER });   // 线上版本自检：版本变了自动重载（2026-12-10 起按 viewer 字段）
 
   $("refresh").onclick = () => load(true);
 
