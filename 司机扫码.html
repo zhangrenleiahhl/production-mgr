@@ -7,7 +7,7 @@
 <title>铸运通发货协作系统 · 司机到车登记</title>
 <script src="supabase.min.js"></script>
 <script src="cloud-config.js"></script>
-<script src="cloud-sync.js?v=20261210f&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261210g&h=ce98b7c1"></script>
 <script src="scan-lib.js?v=20261030a"></script>
 <style>
   /* ==========================================================================
@@ -166,7 +166,7 @@ const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够司机实时，点车已到即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261210f";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const APP_VER = "20261210g";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
