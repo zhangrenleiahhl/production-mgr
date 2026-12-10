@@ -18,11 +18,11 @@ const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大�
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-const WANT = {door:'20261208d', innr:'20261209e', ship:'20261209d', scan:'20261209a', drv:'20261209a'};
+const WANT = {door:'20261208d', innr:'20261209e', ship:'20261210a', scan:'20261209a', drv:'20261209a'};
 for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=WANT[k]; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
 for (const f of ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html']) {
   const t = read(f).t;
-  const w = f.indexOf('门口') >= 0 ? '20261208d' : (f.indexOf('大屏') >= 0 ? '20261209e' : (f.indexOf('发货') >= 0 ? '20261209d' : '20261209a'));
+  const w = f.indexOf('门口') >= 0 ? '20261208d' : (f.indexOf('大屏') >= 0 ? '20261209e' : (f.indexOf('发货') >= 0 ? '20261210a' : '20261209a'));
   ok(t.includes(w), f + ' 版本号已 bump 到 ' + w);
 }
 
@@ -70,7 +70,8 @@ console.log('\n【⑥ 2026-12-09 请求数削减（每次响应头+CF cookie≈8
   const cs = read('cloud-sync.js').t;
   ok(cs.includes('select("key,updated_at").in("key", keys)'), '进度双分片戳合并为一次 in 查询（请求数减半）');
   ok(cs.includes('JSON.stringify(merged) === JSON.stringify(r.value)'), '分片内容没变不 upsert（不刷新戳、不引发全员重下）');
-  ok(cs.includes('merged === cloudStr'), '★ 引擎层保险：guard 合并结果与云端一致跳过 upsert（三键通用，切断自激）');
+  ok(cs.includes('canonStr(merged) === canonStr(cloudStr)'), '★ 引擎层保险：规范化比较（jsonb重排也能识别相同内容）跳过 upsert');
+  ok(cs.includes('function canon(') && cs.includes('function canonStr('), '★ canon/canonStr 规范化指纹函数存在（根治逐字节比较被 jsonb key 顺序骗过）');
   const scan = read('扫码.html').t, drv = read('司机扫码.html').t;
   ok(scan.includes('const POLL_MS = 5000;'), '扫码页 2s→5s');
   ok(drv.includes('const POLL_MS = 5000;'), '司机页 2s→5s');
