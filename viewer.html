@@ -18,7 +18,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261210c&h=03fc2c35"></script>
+<script src="cloud-sync.js?v=20261210e&h=03fc2c35"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -824,7 +824,7 @@ function init(){
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
   window.addEventListener("focus", () => { if (!document.hidden) load(false); });   // 窗口重新获得焦点也立刻刷新（2026-10-15）
-  var VIEWER_VER = "20261210d";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
+  var VIEWER_VER = "20261210e";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
   if (SL.verWatch) SL.verWatch({ field: "viewer", pageVer: VIEWER_VER });   // 线上版本自检：版本变了自动重载（2026-12-10 起按 viewer 字段）
 
   $("refresh").onclick = () => load(true);
