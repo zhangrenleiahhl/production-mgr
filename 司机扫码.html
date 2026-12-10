@@ -7,7 +7,7 @@
 <title>铸运通发货协作系统 · 司机到车登记</title>
 <script src="supabase.min.js"></script>
 <script src="cloud-config.js"></script>
-<script src="cloud-sync.js?v=20261210e"></script>
+<script src="cloud-sync.js?v=20261210f&h=ce98b7c1"></script>
 <script src="scan-lib.js?v=20261030a"></script>
 <style>
   /* ==========================================================================
@@ -157,11 +157,16 @@
 const SL = window.ScanLib;
 const KEY_PLANS = SL.KEY_PLANS, KEY_PROG = SL.KEY_PROG, KEY_DEL = SL.KEY_DEL, KEY_PENDING = SL.KEY_PENDING;
 const KEY_PLANS_STAMP = "shipping_plans_stamp_v1", KEY_DB_STAMP = "shipping_db_stamp_v1", KEY_PROG_STAMP = "shipping_progress_stamp_v1";
+/* ★★★ 本页私戳（2026-12-10）：原来本页拿**共享戳** shipping_plans_stamp_v1 做比较，
+   而发货计划系统每 30 秒校对一次就会改写这个共享戳 → 本页下次比较必然不一致 →
+   每 40 秒重下 116KB 计划全文（实测 150 秒内 3 次）。
+   改用本页私戳：只跟「本机实际应用的那份内容」绑定，别人怎么改共享戳都不影响本页。 */
+const KEY_PLANS_APPLIED = "shipping_plans_applied_drv_v1", KEY_DB_APPLIED = "shipping_db_applied_drv_v1";
 const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够司机实时，点车已到即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261210e";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const APP_VER = "20261210f";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
@@ -253,12 +258,17 @@ async function pull(force){
       ? withTimeout(CloudSync.pullStamps(wantStampKeys), 4000).catch(function(){ return {}; })
       : Promise.all(wantStampKeys.map(function(k){ return withTimeout((typeof CloudSync.pullStamp === "function" ? CloudSync.pullStamp(k) : Promise.resolve(null)), 4000).then(function(v){ return [k,v]; }, function(){ return [k,null]; }); }))
           .then(function(ps){ var m={}; ps.forEach(function(p){ m[p[0]]=p[1]; }); return m; }, function(){ return {}; });
-    if (RECORDS.length && slowTick % 5 === 1){
+    /* ★★★ 去掉 RECORDS.length / DB.length 前置（2026-12-10）：
+       以前「本机还没数据时」就不查云端戳 → dbStamp/planStamp 恒为 null →
+       skipDb/skipA 永远为 false → 每 8 秒重下 62KB 物料库 + 116KB 计划。
+       现在不管本机有没有缓存都去查云端真戳；首轮本来就该下载一次（没有本地内容），
+       之后戳命中就彻底不再下载。 */
+    if (slowTick % 5 === 1){
       stampTasks.push(pAllStamps.then(function(m){ planStamp = m[KEY_PLANS] || null; }));
-    }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP); }catch(e){} }
-    if (DB.length && slowTick % 5 === 1){
+    }else{ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP) || null; }catch(e){} }
+    if (slowTick % 5 === 1){
       stampTasks.push(pAllStamps.then(function(m){ dbStamp = m[SL.KEY_DB] || null; }));
-    }else if (DB.length){ try{ dbStamp = localStorage.getItem(KEY_DB_STAMP); }catch(e){} }
+    }else{ try{ dbStamp = localStorage.getItem(KEY_DB_STAMP) || null; }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
@@ -276,11 +286,14 @@ async function pull(force){
         }
       } catch(e){}
       try {
-        const rp = await withTimeout(CloudSync.pullResult(KEY_PROG), 3000);
+        const rp = await withTimeout(CloudSync.pullResult(KEY_PROG), 9000);
+        /* ★ 2026-12-10：stale=1 = 本机缓存兜底（分片拉失败），这时**不能写进度戳**；
+           超时从 3000 放宽到 9000 —— 进度拉两个分片（线上约 46KB），
+           3 秒在手机弱网下常超时 → 戳不落地 → 下一轮又拉一遍（无限重试烧流量）。 */
         if (rp && rp.ok && rp.value && typeof rp.value === "object"){
           PROG = SL.mergeProg(PROG, rp.value); okP = true;
           try { localStorage.setItem(KEY_PROG, JSON.stringify(PROG));
-                if (newPStamp) localStorage.setItem("shipping_progress_stamp_v1", newPStamp); } catch(e){}
+                if (newPStamp && !rp.stale) localStorage.setItem("shipping_progress_stamp_v1", newPStamp); } catch(e){}
         } else if (rp){ okP = !!rp.ok; }
       } catch(e){ okP = false; }
       render();
@@ -289,13 +302,17 @@ async function pull(force){
     /* 戳查询（只决定计划/物料是否下载，不挡进度渲染） */
     await Promise.all(stampTasks);
     let skipA = false, newAStamp = null;
-    if (planStamp && !force && localStorage.getItem(KEY_PLANS_STAMP) === planStamp
+    /* ★ 2026-12-10：改用本页私戳比较（原来用共享戳 shipping_plans_stamp_v1，
+       会被发货计划系统每 30 秒改写一次 → 本页反复重下 116KB 计划全文）。 */
+    let appliedA = null; try{ appliedA = localStorage.getItem(KEY_PLANS_APPLIED); }catch(e){}
+    if (planStamp && !force && appliedA === planStamp
         && !(SL.planCacheSuspect && SL.planCacheSuspect())){
       skipA = true; okA = true;
     } else if (planStamp){ newAStamp = planStamp; }
     let skipDb = false, newDbStamp = null;
+    let appliedDb = null; try{ appliedDb = localStorage.getItem(KEY_DB_APPLIED); }catch(e){}
     if (dbStamp){
-      if (localStorage.getItem(KEY_DB_STAMP) === dbStamp) skipDb = true;
+      if (appliedDb === dbStamp) skipDb = true;
       else newDbStamp = dbStamp;
     }
     render();
@@ -306,7 +323,9 @@ async function pull(force){
         if (ra && ra.ok && Array.isArray(ra.value)){
           RECORDS = ra.value;
           try { localStorage.setItem(KEY_PLANS, JSON.stringify(RECORDS));
-                if (newAStamp) localStorage.setItem(KEY_PLANS_STAMP, newAStamp); } catch(e){}
+                /* 落戳用本轮的云端真戳（newAStamp），与私戳成对写入 → 下一轮 skipA 命中 */
+                if (newAStamp){ localStorage.setItem(KEY_PLANS_STAMP, newAStamp);
+                                localStorage.setItem(KEY_PLANS_APPLIED, newAStamp); } } catch(e){}
           if (SL.notePlanCloud) SL.notePlanCloud(ra.value.length);
           render();
         }
@@ -318,7 +337,8 @@ async function pull(force){
         if (rd && rd.ok && Array.isArray(rd.value)){
           DB = rd.value;
           try { localStorage.setItem(SL.KEY_DB, JSON.stringify(DB));
-                if (newDbStamp) localStorage.setItem(KEY_DB_STAMP, newDbStamp); } catch(e){}
+                if (newDbStamp){ localStorage.setItem(KEY_DB_STAMP, newDbStamp);
+                                localStorage.setItem(KEY_DB_APPLIED, newDbStamp); } } catch(e){}
           IDX = SL.codeIndex(DB);
           render();
         }
