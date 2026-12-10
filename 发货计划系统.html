@@ -20,7 +20,7 @@
      总耗时从"逐个往返"变成"一次下载完再逐个执行"。 -->
 <link rel="preload" as="script" href="supabase.min.js?v=lib&amp;h=8c36ed69">
 <link rel="preload" as="script" href="cloud-config.js?v=20260920a&amp;h=4faf2f0d">
-<link rel="preload" as="script" href="cloud-sync.js?v=20261210e&amp;h=03fc2c35">
+<link rel="preload" as="script" href="cloud-sync.js?v=20261210f&amp;h=ce98b7c1">
 <link rel="preload" as="script" href="auth.js?v=20260930a&amp;h=9d9fdae3">
 <link rel="preload" as="script" href="staff-config.js?v=20260924c&amp;h=3f18049c">
 <link rel="preload" as="script" href="staff-admin.js?v=20260924a&amp;h=9326b285">
@@ -31,7 +31,7 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261210e&h=03fc2c35"></script>
+<script src="cloud-sync.js?v=20261210f&h=ce98b7c1"></script>
 
 <script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261210e";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
+<script>var APP_VER="20261210f";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){var u=location.href.replace(/[?&]_t=[^&]*/,"");location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER);}})();
 /* 白屏自愈（2026-10-19）：网络差时大文件下载中截断 → 头部渲染了、工具栏/表格全丢。
    DOM ready 后 2.5s 查 .topbar / .appbar（静态 HTML，文件完整必在）——缺失＝截断，自动重拉；
    会话内最多自愈 2 次（sessionStorage 防爆），恢复后自动清计数。
@@ -2131,9 +2131,9 @@ function markPenP(on){ try{ on ? localStorage.setItem(LS_PENDP,"1") : localStora
 
 function isPenP(){ try{ return localStorage.getItem(LS_PENDP)==="1"; }catch(e){ return false; } }
 
-async function flushRec(silent){
+async function flushRec(silent, prPre){
 
-  const run = () => doFlushRec(silent);
+  const run = () => doFlushRec(silent, prPre);
 
   __flushChain = __flushChain.then(run, run);      // 串行化：连点两次发布也不会互相盖
 
@@ -2159,12 +2159,63 @@ let __flushChain = Promise.resolve();
 
 let __archChain = Promise.resolve();
 
+/* ★ 规范化比较（2026-12-10）：
+   PostgreSQL 的 jsonb 会重排对象 key，所以「逐字节比较」永远判不出「内容相同」→ 跳过上传永远不生效。
+   必须用 canonStr（递归排序 key 后再比）。
+   ★ 而且必须校验返回值：老引擎 / 测试桩里 CloudSync.canonStr 可能不存在或不返回字符串，
+     这时若直接用它的结果比较，两个 undefined 会「相等」→ 误判内容没变 → 跳过上传 → 数据不同步。 */
+function cloudNormOf(v){
+  const s = (typeof v === "string") ? v : JSON.stringify(v);
+  try{
+    if (window.CloudSync && typeof CloudSync.canonStr === "function"){
+      const r = window.CloudSync.canonStr(s);
+      if (typeof r === "string") return r;
+    }
+  }catch(e){}
+  return s;
+}
+
+/* ★★★ 2026-12-10 省流量根治（W3）：归档区 2.39MB（线上 348KB）。
+   以前每次 flushRec 都做两件重活：
+     ① pullResult(LS_ARCHIVE) 拉整份归档（348KB）
+     ② CloudSync.push(LS_ARCHIVE, out) → 走合并护栏 → 护栏**又拉一遍**云端归档（再 348KB）
+   一次校对 = 约 700KB，30 秒一轮 → 一天就是上百 MB，而且归档几乎从不真变。
+   现在：
+     · 先查归档戳（1.3KB）。戳没变 + 本机没有新归档条目 → 整轮跳过（不拉不推）。
+     · 真要同步时，用 pushDirect 直写（我们已经自己拉过并合并过了，不必让护栏再拉一遍）。
+     · 内容与云端一致时也跳过 upsert（免得白改云端戳，连累全站其它端重下计划）。 */
+const ARCH_STAMP_KEY = "shipping_archive_stamp_v1";        // 上次同步完成时的云端归档戳
+const ARCH_LOCAL_MAXID = "shipping_archive_local_maxid_v1"; // 上次同步时本机归档的最大 id
+
+function archMaxId(arr){
+  let m = 0;
+  (Array.isArray(arr) ? arr : []).forEach(function(r){ const v = Number(r && r.id)||0; if (v > m) m = v; });
+  return m;
+}
+
 function syncArchive(){
 
   const run = async () => {
 
     if(!window.CloudSync || !CloudSync.ready()) return false;
 
+    const mine = loadArchive();
+    const mineMaxId = archMaxId(mine);
+
+    /* ① 先查戳（1.3KB）：云端归档没变 且 本机也没新增归档条目 → 本轮无事可做 */
+    let archStamp = null;
+    try{
+      if (CloudSync.pullStampFresh) archStamp = await CloudSync.pullStampFresh(LS_ARCHIVE);
+      else if (CloudSync.pullStamp) archStamp = await CloudSync.pullStamp(LS_ARCHIVE);
+    }catch(e){ archStamp = null; }
+
+    let knownStamp = null, knownMaxId = 0;
+    try{ knownStamp = localStorage.getItem(ARCH_STAMP_KEY) || null; }catch(e){}
+    try{ knownMaxId = parseInt(localStorage.getItem(ARCH_LOCAL_MAXID) || "0", 10) || 0; }catch(e){}
+
+    if (archStamp && knownStamp === archStamp && mineMaxId <= knownMaxId) return true;  // 无变化
+
+    /* ② 真有变化 → 拉整份归档（348KB，只在真变时发生） */
     let got = false, cloud = null;
 
     try{ const pr = await CloudSync.pullResult(LS_ARCHIVE); if(pr && pr.ok){ got = true; cloud = pr.value; } }catch(e){}
@@ -2172,8 +2223,6 @@ function syncArchive(){
     let cloudArr = [];
 
     try{ cloudArr = (typeof cloud === "string") ? (JSON.parse(cloud)||[]) : (Array.isArray(cloud)?cloud:[]); }catch(e){ cloudArr = []; }
-
-    const mine = loadArchive();
 
     const map = new Map();
 
@@ -2185,15 +2234,52 @@ function syncArchive(){
 
     if(out.length > 500) out = out.slice(0, 500);
 
-    const outStr = archiveStr(out);
-
     // ★ 写本地只留最近 80 条（热缓存，省空间）；推云端仍用完整 out（全量历史不被裁）。
     //   out 已按 id 倒序（最新在前），setLocalArchive 内部再裁一次，幂等。
     setLocalArchive(out);
 
     if(!got) return false;                        // 没拉到 → 只写本机，不推（避免冲掉云端更全的归档）
 
-    try{ return await CloudSync.push(LS_ARCHIVE, out); }catch(e){ return false; }
+    /* ③ 本地精确复刻护栏的合并结果（护栏 = union(云端, 本地) 后 slice(-600)）。
+          以前 push 走护栏 → 护栏会**再拉一遍** 2.39MB（线上 348KB），
+          一次校对白烧 348KB×2。这里我们自己算出同样的结果，改用 pushDirect 直写，
+          数据与护栏完全一致，却只拉一次。 */
+    const m2 = new Map();
+    cloudArr.forEach(r=>{ const k = recKeyOf(r); if(k) m2.set(k, r); });
+    out.forEach(r=>{ const k = recKeyOf(r); if(k) m2.set(k, r); });
+    const mergedArch = [...m2.values()].slice(-600);
+
+    /* ④ 内容与云端一致 → 绝不 upsert（免得白改云端戳，连累全站其它端重下计划）。
+          比较前先按 id 倒序排序：云端存的是「并集插入顺序」，本机算的是「id 倒序」，
+          同一批数据顺序可能不同，直接比字符串会误判成「变了」。 */
+    const byIdDesc = (a)=> (Array.isArray(a)?a.slice():[]).sort((x,y)=>((Number(y&&y.id)||0)-(Number(x&&x.id)||0)));
+    const mergedNorm = cloudNormOf(byIdDesc(mergedArch));
+    const cloudNorm  = cloudNormOf(byIdDesc(cloudArr));
+    if (mergedNorm === cloudNorm){
+      try{ if (archStamp){ localStorage.setItem(ARCH_STAMP_KEY, archStamp); localStorage.setItem(ARCH_LOCAL_MAXID, String(mineMaxId)); } }catch(e){}
+      return true;
+    }
+
+    /* ⑤ 直写（不走护栏）：合并结果已由我们自己算好，护栏再拉一遍纯属浪费。 */
+    let ok = false;
+    try{
+      if (window.CloudSync && typeof CloudSync.pushDirect === "function"){
+        const r = await CloudSync.pushDirect(LS_ARCHIVE, mergedArch);
+        /* r === undefined 表示这台设备上的引擎没有 pushDirect（老引擎/桩）→ 回退走护栏 push */
+        ok = (r !== undefined && r !== null) ? !!r : await CloudSync.push(LS_ARCHIVE, mergedArch);
+      }else{
+        ok = await CloudSync.push(LS_ARCHIVE, mergedArch);
+      }
+    }catch(e){ ok = false; }
+
+    /* ⑤ 记下本次同步的云端戳（push 后云端戳已变，必须拿真值），下轮才能正确跳过 */
+    if (ok){
+      let st2 = archStamp;
+      try{ if (CloudSync.pullStampFresh) st2 = await CloudSync.pullStampFresh(LS_ARCHIVE) || archStamp; }catch(e){}
+      try{ if (st2){ localStorage.setItem(ARCH_STAMP_KEY, st2); localStorage.setItem(ARCH_LOCAL_MAXID, String(mineMaxId)); } }catch(e){}
+    }
+
+    return ok;
 
   };
 
@@ -2203,7 +2289,7 @@ function syncArchive(){
 
 }
 
-async function doFlushRec(silent){
+async function doFlushRec(silent, prPre){
 
   if(!window.CloudSync || !CloudSync.ready()){ markPending(true); return false; }
 
@@ -2219,9 +2305,20 @@ async function doFlushRec(silent){
 
   //   把云端上别人发布的计划整份盖掉。而且只在恰好有并发拉取成功时才发生 —— 所以是「有时候」。
 
+  // ★★ 2026-12-10 省流量：调用方（自动校对）刚拉过同一份云端计划 → 直接复用那份结果，
+  //   不要再拉一遍 922KB。以前一轮校对要拉两遍（自己一遍 + flushRec 一遍）= 1.8MB。
+
   let pr = null;
 
-  try{ pr = await CloudSync.pullResult(LS_REC); }catch(e){ pr = null; }
+  if (prPre && typeof prPre === "object" && typeof prPre.ok !== "undefined"){
+
+    pr = prPre;
+
+  }else{
+
+    try{ pr = await CloudSync.pullResult(LS_REC); }catch(e){ pr = null; }
+
+  }
 
   if(!pr || !pr.ok){ markPending(true); return false; }    // 拉不到 → 只记一笔待补传，绝不覆盖云端
 
@@ -2254,7 +2351,20 @@ async function doFlushRec(silent){
 
   let ok = false;
 
-  try{ ok = await CloudSync.push(LS_REC, merged); }catch(e){ ok = false; }
+  /* ★★★ 2026-12-10 根治「全站自激重下计划」（W5）：
+     upsert 一定会刷新云端 updated_at → 云端戳一变，
+     扫码页 / 司机页 / 大屏 / 看板 全部判定「云端变了」→ 各自重下 116KB 计划全文。
+     计划一天也变不了几次，却被反复 upsert（每次校对都推一遍）→ 戳一直变 → 全站一直重下。
+     现在：合并结果与云端**内容完全一致**时直接跳过 upsert（ok=true，本机已是最新）。
+     ★ 比较必须用规范化串（canonStr）：PostgreSQL jsonb 会重排对象 key，
+       逐字节比较永远不相等 → 跳过永远不生效（这正是以前踩的坑）。 */
+  const mergedNorm = cloudNormOf(merged);
+  const cloudNorm  = cloudNormOf(cloudArr);
+  if (mergedNorm === cloudNorm){
+    ok = true;                                  // 内容没变 → 绝不 upsert（戳保持稳定）
+  }else{
+    try{ ok = await CloudSync.push(LS_REC, merged); }catch(e){ ok = false; }
+  }
 
   try{ CloudSync.push(LS_DEL, loadDeletedIds()); }catch(e){}       // 墓碑一起同步，删掉的不会被别的端"复活"
 
@@ -2339,7 +2449,14 @@ async function reconcileNow(manual, force){
     pDelCloud = CloudSync.pull(LS_DEL).then(function(v){ return v; }, function(){ return null; });
   }
 
-  if(!manual && !force && recStamp && !isPending() && localStorage.getItem("shipping_plans_stamp_v1") === recStamp && !(window.ScanLib && window.ScanLib.planCacheSuspect && window.ScanLib.planCacheSuspect())){
+  /* ★★ 2026-12-10 治「整份拉 922KB 变成每 20 秒一次」：
+     共享戳 shipping_plans_stamp_v1 会被扫码页/司机页/看板改写，
+     别人改一次 → 这里就判定「云端变了」→ 整份拉 922KB 计划（实测几十秒一轮，几 GB/天）。
+     改用本页私戳 PLAN_APPLIED_KEY（只跟「本机已应用的那份内容」绑定），
+     共享戳只写不读，别人怎么改都不影响本页的跳过判断。 */
+  let appliedShip = null;
+  try{ appliedShip = localStorage.getItem(PLAN_APPLIED_KEY) || localStorage.getItem("shipping_plans_stamp_v1"); }catch(e){}
+  if(!manual && !force && recStamp && !isPending() && appliedShip === recStamp && !(window.ScanLib && window.ScanLib.planCacheSuspect && window.ScanLib.planCacheSuspect())){
 
     try{
 
@@ -2363,7 +2480,12 @@ async function reconcileNow(manual, force){
 
   try{ pr2 = await CloudSync.pullResult(LS_REC); }catch(e){ pr2 = null; }
 
-  if(pr2 && pr2.ok && recStamp){ try{ localStorage.setItem("shipping_plans_stamp_v1", recStamp); }catch(e){} }
+  /* ★★ 2026-12-10：拉过全文后把**私戳**也落上（原来只落共享戳）。
+     不落私戳的话，下一轮 2342 行的短路条件（私戳 === recStamp）永远不成立 →
+     每轮都重拉 922KB 计划全文（实测 20~30 秒一轮，一天几 GB）。 */
+  if(pr2 && pr2.ok && recStamp){
+    try{ localStorage.setItem("shipping_plans_stamp_v1", recStamp); localStorage.setItem(PLAN_APPLIED_KEY, recStamp); }catch(e){}
+  }
 
   if(!pr2 || !pr2.ok){
 
@@ -2412,7 +2534,9 @@ async function reconcileNow(manual, force){
     }catch(e){}
   }
 
-  const ok = await flushRec(true);
+  /* ★ 2026-12-10 省流量：把刚拉到的云端计划（pr2）直接交给 flushRec 复用，
+     不要再拉一遍 922KB（以前一轮校对拉两遍 = 1.8MB，20~30 秒一轮就是几 GB/天）。 */
+  const ok = await flushRec(true, pr2);
 
   if(manual){
 
@@ -11452,7 +11576,8 @@ async function pullProg(batch){
 
           PROG = SLB.mergeProg(PROG, r.value);
 
-          if(newProgStamp){ try{ localStorage.setItem("shipping_progress_stamp_v1", newProgStamp); }catch(e){} }
+          /* ★ 省流量（2026-12-10）：stale=1 是本机缓存兜底，不是云端最新 —— 不写戳 */
+          if(newProgStamp && !r.stale){ try{ localStorage.setItem("shipping_progress_stamp_v1", newProgStamp); }catch(e){} }
 
         }
 
