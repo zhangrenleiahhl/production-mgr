@@ -16,7 +16,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261210a"></script>
+<script src="cloud-sync.js?v=20261210c"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261210b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261210c";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1006,15 +1006,22 @@ async function pull(force){
     /* ★ 省流量（2026-12-09）：计划极少变，计划戳每 5 轮（25 秒）查一次即可；
        中间轮复用本机上次的戳，保持 skipA 命中、不重复下载 925KB 计划全文。 */
     const planTick = (window.__planStampTick = (window.__planStampTick || 0) + 1);
-    if (RECORDS.length && typeof CloudSync.pullStamp === "function" && planTick % 5 === 1){
-      stampTasks.push(withTimeout(CloudSync.pullStamp(KEY_PLANS), 8000).then(s => { planStamp = s; }).catch(() => {}));
+    /* ★ 2026-12-10：进度戳+计划戳一次 in 查询取回（2 个 GET → 1 个）；
+       计划戳仍每 5 轮查一次，中间轮复用本机戳，不重复下载 925KB 全文。 */
+    const wantStampKeys = (planTick % 5 === 1) ? [KEY_PROG, KEY_PLANS] : [KEY_PROG];
+    const pAllStamps = CloudSync.pullStamps
+      ? withTimeout(CloudSync.pullStamps(wantStampKeys), 4000).catch(function(){ return {}; })
+      : Promise.all(wantStampKeys.map(function(k){ return withTimeout((typeof CloudSync.pullStamp === "function" ? CloudSync.pullStamp(k) : Promise.resolve(null)), 4000).then(function(v){ return [k,v]; }, function(){ return [k,null]; }); }))
+          .then(function(ps){ var m={}; ps.forEach(function(p){ m[p[0]]=p[1]; }); return m; }, function(){ return {}; });
+    if (RECORDS.length && planTick % 5 === 1){
+      stampTasks.push(pAllStamps.then(function(m){ planStamp = m[KEY_PLANS] || null; }));
     }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP) || localStorage.getItem("shipping_plans_stamp_v1"); }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
       let newPStamp = null;
       try {
-        const pst = (typeof CloudSync.pullStamp === "function") ? await withTimeout(CloudSync.pullStamp(KEY_PROG), 1500) : null;
+        const pst = await pAllStamps.then(function(m){ return m[KEY_PROG] || null; });
         if (pst){
           if (localStorage.getItem("shipping_progress_stamp_v1") === pst){ okP = true; render(); return; }
           /* ★ 省流量（2026-12-08）：进度全文 494KB，戳频繁变时 2s 一轮会反复下载。
