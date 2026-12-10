@@ -16,7 +16,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261210e"></script>
+<script src="cloud-sync.js?v=20261210f&h=ce98b7c1"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261210e";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261210f";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1007,15 +1007,22 @@ async function pull(force){
        中间轮复用本机上次的戳，保持 skipA 命中、不重复下载 925KB 计划全文。 */
     const planTick = (window.__planStampTick = (window.__planStampTick || 0) + 1);
     /* ★ 2026-12-10：进度戳+计划戳一次 in 查询取回（2 个 GET → 1 个）；
-       计划戳仍每 5 轮查一次，中间轮复用本机戳，不重复下载 925KB 全文。 */
+       计划戳仍每 5 轮查一次，中间轮复用本机戳，不重复下载计划全文。 */
     const wantStampKeys = (planTick % 5 === 1) ? [KEY_PROG, KEY_PLANS] : [KEY_PROG];
     const pAllStamps = CloudSync.pullStamps
       ? withTimeout(CloudSync.pullStamps(wantStampKeys), 4000).catch(function(){ return {}; })
       : Promise.all(wantStampKeys.map(function(k){ return withTimeout((typeof CloudSync.pullStamp === "function" ? CloudSync.pullStamp(k) : Promise.resolve(null)), 4000).then(function(v){ return [k,v]; }, function(){ return [k,null]; }); }))
           .then(function(ps){ var m={}; ps.forEach(function(p){ m[p[0]]=p[1]; }); return m; }, function(){ return {}; });
-    if (RECORDS.length && planTick % 5 === 1){
+    /* ★★★ 根治「每 8 秒重下 77KB 计划全文」（2026-12-10）：
+       以前这行是 `if (RECORDS.length && planTick % 5 === 1)` —— 首轮 RECORDS 还是空，
+       planStamp 就走「本机兜底戳」分支（本机记的旧戳），而拉完全文后拿到的是**云端真戳**，
+       两者对不上 → 二次校验判失败 → 把本页私戳删掉 → 下一轮又拉 116KB。
+       实测：启动后 32 秒内连拉 4 次（0.8s / 8.2s / 16.6s / 24.2s），一次 77KB。
+       现在：去掉 RECORDS.length 前置（首轮也去查云端真戳），planStamp 与下载后的真戳同源，
+       私戳立刻落定 → 第 2 轮起 skipA 命中，不再重复下载。 */
+    if (planTick % 5 === 1){
       stampTasks.push(pAllStamps.then(function(m){ planStamp = m[KEY_PLANS] || null; }));
-    }else if (RECORDS.length){ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP) || localStorage.getItem("shipping_plans_stamp_v1"); }catch(e){} }
+    }else{ try{ planStamp = localStorage.getItem(KEY_PLANS_STAMP) || null; }catch(e){} }
 
     /* 进度（必须最新）：先查进度戳（小请求），没变就不下载全文（省流量）；变了立刻下载，先回先 render */
     (async () => {
@@ -1033,11 +1040,16 @@ async function pull(force){
         }
       } catch(e){}
       try {
-        const rp = await withTimeout(CloudSync.pullResult(KEY_PROG), 3000);
+        const rp = await withTimeout(CloudSync.pullResult(KEY_PROG), 9000);
+        /* ★ 2026-12-10：stale=1 表示这次拿到的是「本机缓存兜底」而不是云端最新
+           （分片拉失败时的降级）。这时**不能写进度戳** —— 写了就等于宣称「已是最新」，
+           之后云端真变了也不会再拉，进度就永远停在旧值。
+           ★ 超时从 3000 放宽到 9000：进度拉的是当月+上月两个分片（线上约 46KB），
+           3 秒在手机弱网下经常超时 → 戳不落地 → 下一轮又拉一遍（无限重试烧流量）。 */
         if (rp && rp.ok && rp.value && typeof rp.value === "object"){
           PROG = SL.mergeProg(PROG, rp.value); okP = true; whyP = "";
           try { localStorage.setItem(KEY_PROG, JSON.stringify(PROG));
-                if (newPStamp) localStorage.setItem("shipping_progress_stamp_v1", newPStamp); } catch(e){}
+                if (newPStamp && !rp.stale) localStorage.setItem("shipping_progress_stamp_v1", newPStamp); } catch(e){}
         } else if (rp){ okP = !!rp.ok; whyP = rp.ok ? "" : (rp.reason || "错误"); }
       } catch(e){ okP = false; whyP = "超时"; }
       render();
@@ -1075,9 +1087,21 @@ async function pull(force){
           RECORDS = ra.value;
           try{
             localStorage.setItem(KEY_PLANS, JSON.stringify(RECORDS));
-            /* 二次戳校验：确认下载期间云端没再变，才把「已应用版本」记下来 */
+            /* ★★★ 二次戳校验（2026-12-10 修正「误删私戳」）：
+               这条校验本身必须保留 —— 它防的是 2026-11-10 那次事故：
+               「戳和内容是两次独立请求，下载期间云端又变了」→ 写进「新戳 + 旧内容」
+               → 之后永远判定「云端没变」→ 当天新发的货大屏/看板一直看不到。
+               但以前这里用的是 **pullStamp（带 10 秒共享缓存）** → 拿到的是**旧值**，
+               和本轮的 planStamp 对不上 → 误判「云端变了」→ 把本页私戳删掉
+               → 下一轮又重下 116KB（实测每 8 秒一次，≈260MB/天/页）。
+               现在改用 **pullStampFresh（绕过缓存拿云端此刻真值）**：
+                 · 云端下载期间没变 → st2 === planStamp → 正常落戳（自愈保留）
+                 · 云端下载期间变了 → st2 !== planStamp → 不落戳 → 下一轮自动重拉（自愈保留）
+               两边都对，且不会再误删。 */
             let st2 = null;
-            if (typeof CloudSync.pullStamp === "function"){
+            if (typeof CloudSync.pullStampFresh === "function"){
+              try{ st2 = await withTimeout(CloudSync.pullStampFresh(KEY_PLANS), 3000); }catch(e){}
+            }else if (typeof CloudSync.pullStamp === "function"){
               try{ st2 = await withTimeout(CloudSync.pullStamp(KEY_PLANS), 1500); }catch(e){}
             }
             if (st2 && (!planStamp || st2 === planStamp)){
