@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261210g&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261210h&h=ce98b7c1"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -888,12 +888,14 @@
      按「先收间距 → 再藏语录 → KPI 再缩一档」让位，保证顶栏全程一行、不裁切、不重叠。 */
   @media (min-width:1181px) and (max-width:1700px){
     body.fs .hud{gap:6px;}
-    body.fs .fs-note{display:none;}
+    /* ★ 2026-12-11 修「全屏没有农历」：顶栏实测空余充足，改为保留农历、只缩字号 */
+    body.fs .fs-note{font-size:clamp(10px,.72vw,13px);}
     body.fs .kpi b{font-size:clamp(14px,1.05vw,18px);}
   }
   @media (max-width:1180px){
     body.fs .hud{gap:4px;padding-left:7px;padding-right:7px;}
-    body.fs .fs-note{display:none;}
+    /* ★ 2026-12-11 同上：极窄屏也不藏农历，缩到最小并限宽省略 */
+    body.fs .fs-note{font-size:10px;max-width:130px;overflow:hidden;text-overflow:ellipsis;}
     body.fs .kpi b{font-size:clamp(11px,.85vw,14px);}
     body.fs .clock b{font-size:clamp(12px,1vw,14px);}
     body.fs .clock #cdate,body.fs .clock .sync{display:none;}
@@ -3150,7 +3152,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261210g";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261210h";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
