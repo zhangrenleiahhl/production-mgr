@@ -5,23 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>铸运通发货协作系统</title>
 <script>
-/* ★ 2026-12-07 首屏提速：head 里就算出会话戳并预取「本次真正要打开的那一页」，
-   让 400KB 的 iframe 文档与 index.html 自身资源并行下载；body 里 switchTo 复用同一个戳 → 命中预取缓存。
-   只预取一页，不预取全部标签（避免浪费带宽）；不动子页任何功能与显示结果。 */
+/* ★ 2026-12-14 修「首页一直刷不出来」+ 省流量：
+   移除 head 里的 <link rel=prefetch as=document _s=...>。真浏览器 CDP 实测：它和 iframe 导航请求同一份
+   466KB 文档，但 cache=false 没命中缓存 → 同一文档下载两遍；慢网下两个请求互相抢带宽，
+   iframe 主文档 45 秒 0 字节。删掉后只下载一遍，纯省流量，且不改任何子页功能。
+   会话戳 _s= 仍由 body 里的 SHELL_STAMP 生成，switchTo 照旧复用（秒开机制不变）。
+   保留：最早设定外壳皮肤开关，避免首屏闪一下皮肤。 */
 (function(){
-  var stamp="";
-  try{ stamp=sessionStorage.getItem("pm_shell_stamp")||""; if(!stamp){stamp=String(Date.now());sessionStorage.setItem("pm_shell_stamp",stamp);} }catch(e){ stamp=String(Date.now()); }
   var start="发货计划系统.html";
   try{ var last=localStorage.getItem("last_client_tab")||""; if(last) start=last; }catch(e){}
   try{ start=start.split("?")[0].split("#")[0]; }catch(e){}
-  if(start && /^[\w\u4e00-\u9fa5.\-]+\.html$/.test(start)){
-    var link=document.createElement("link");
-    link.rel="prefetch"; link.as="document"; link.href=start+"?_s="+encodeURIComponent(stamp);
-    document.head.appendChild(link);
-  }
-  /* ★ 2026-12-07：外壳皮肤是全屏覆盖层（盖在 iframe 上方）。当前标签是发货计划系统时，
-     外壳自己也隐藏皮肤，避免表格上浮着插画、右下角冒出「关闭皮肤」按钮；其它标签照常显示。
-     这里最早设置，避免首屏闪一下皮肤。 */
   try{
     var shellOff = start.indexOf("发货计划系统.html")===0;
     if(shellOff) document.documentElement.setAttribute("data-fs-shell-off","1");
@@ -257,6 +250,8 @@
     try{ if(page!=="数据急救.html") localStorage.setItem("last_client_tab",page); }catch(e){}   // 急救页只是工具页，别让它成为"上次打开的页"
     /* ★ 复用 iframe 后页面不再重载：主动派发一次 focus，触发子页已有的「切回来刷新数据」
        逻辑（发货计划：物料库拉最新；仪表盘：render 重绘），避免看到别的页改过的旧数据。 */
+    /* ★ 2026-12-14：切到已就绪的复用页时先收起可能残留的骨架，避免它盖住内容造成"白屏"错觉 */
+    if(reused){ try{ if(pageReady(target)) hideSkel(); }catch(e){} }
     if(reused){ try{ target.contentWindow.dispatchEvent(new Event("focus")); }catch(e){} }
   }
   function syncTabOnly(page){
@@ -266,9 +261,12 @@
       else document.documentElement.removeAttribute("data-fs-shell-off");
     }catch(e){}
   }
-  /* 兜底：极端情况下轮询失效，10秒后无论如何收起骨架（原来20秒，慢机用户白等太久）；
-     收起只是让覆盖层淡出，不中断 iframe 继续加载，重试按钮仍可点。 */
-  setTimeout(()=>{ if(skelLoading) hideSkel(); },10000);
+  /* ★ 2026-12-14 修白屏：原「10秒无条件 hideSkel」是白屏元凶——慢网下 466KB 文档要几十秒，
+     10 秒骨架就 gone（opacity:0+pointer-events:none），露出纯白 iframe、重试按钮也点不到。
+     现在骨架只在 pageReady（100ms 轮询确认内容真出现）时才收起；慢网期间保留加载提示 + 常驻重试按钮。
+     8s / 45s 只更新文案，绝不强行收起，用户始终知道「在加载」且有重试出口。 */
+  setTimeout(()=>{ if(skelLoading && skelMsg) skelMsg.textContent="网络较慢，正在努力加载…（可点下方重试）"; },8000);
+  setTimeout(()=>{ if(skelLoading && skelMsg) skelMsg.textContent="加载时间较长，请点「重试」或检查网络"; },45000);
   tabs.forEach(t=>t.addEventListener("click",()=>switchTo(t.dataset.page)));
   /* ★ 冷启动只加载一次：先算出目标页，再交给 switchTo */
   (function(){
