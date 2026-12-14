@@ -410,6 +410,14 @@
 
   .rec-info .meta .prog-all{color:#047857;font-weight:800;}
 
+  /* ★ 2026-12-14 退货醒目样式：发布人=张敬明 → 整卡淡红底 + 红边 + 单号后「退货」红章，与发货一眼分开。只改显示，不动数据/进度 */
+  .rec.is-ret{background:rgba(220,38,38,.06)!important;border:1px solid rgba(220,38,38,.42)!important;border-left:5px solid var(--red)!important;}
+  .rec.is-ret .rec-head{background:rgba(220,38,38,.07)!important;}
+  .rec.is-ret .rec-info b{color:#b91c1c!important;}
+  .rec.is-ret .rec-detail{border-top:1px dashed rgba(220,38,38,.45)!important;}
+  .rec.is-ret table.dt th{background:rgba(220,38,38,.12)!important;color:#991b1b!important;}
+  .ret-tag{display:inline-block;margin-left:6px;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.5px;line-height:1.7;color:#fff!important;background:var(--red)!important;vertical-align:2px;white-space:nowrap;box-shadow:0 0 0 1px rgba(220,38,38,.5);}
+
 
 
 </style>
@@ -824,7 +832,7 @@ function init(){
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
   window.addEventListener("focus", () => { if (!document.hidden) load(false); });   // 窗口重新获得焦点也立刻刷新（2026-10-15）
-  var VIEWER_VER = "20261214a";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
+  var VIEWER_VER = "20261214b";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
   if (SL.verWatch) SL.verWatch({ field: "viewer", pageVer: VIEWER_VER });   // 线上版本自检：版本变了自动重载（2026-12-10 起按 viewer 字段）
 
   $("refresh").onclick = () => load(true);
@@ -1262,7 +1270,7 @@ function card(rec){
 
   const cat = classify(recShipDate(rec));
 
-  div.className = "rec cat-" + cat;
+  div.className = "rec cat-" + cat + (SL.planNameOf(rec)==="张敬明" ? " is-ret" : "");
 
   div.dataset.rec = String(rec.id);     // 进度就地刷新时用来找回这条记录
 
@@ -1320,7 +1328,7 @@ function card(rec){
 
       <div class="rec-info">
 
-        <b>${pad(rec.no)}${SL.planNameOf(rec)?` · ${esc(SL.planNameOf(rec))}`:""}</b>
+        <b>${pad(rec.no)}${SL.planNameOf(rec)?` · ${esc(SL.planNameOf(rec))}`:""}${SL.planNameOf(rec)==="张敬明"?` <span class="ret-tag">退货</span>`:""}</b>
 
         <div class="meta">
 
