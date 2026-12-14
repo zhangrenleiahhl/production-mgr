@@ -20,7 +20,7 @@
      总耗时从"逐个往返"变成"一次下载完再逐个执行"。 -->
 <link rel="preload" as="script" href="supabase.min.js?v=lib&amp;h=8c36ed69">
 <link rel="preload" as="script" href="cloud-config.js?v=20260920a&amp;h=4faf2f0d">
-<link rel="preload" as="script" href="cloud-sync.js?v=20261210j&amp;h=ce98b7c1">
+<link rel="preload" as="script" href="cloud-sync.js?v=20261214a&amp;h=ce98b7c1">
 <link rel="preload" as="script" href="auth.js?v=20260930a&amp;h=9d9fdae3">
 <link rel="preload" as="script" href="staff-config.js?v=20260924c&amp;h=3f18049c">
 <link rel="preload" as="script" href="staff-admin.js?v=20260924a&amp;h=9326b285">
@@ -31,9 +31,9 @@
 
 <script src="cloud-config.js?v=20260920a&h=4faf2f0d"></script>
 
-<script src="cloud-sync.js?v=20261210j&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261214a&h=ce98b7c1"></script>
 
-<script src="scan-lib.js?v=20261030a&h=0a91907e"></script>
+<script src="scan-lib.js?v=20261214a&h=1119a56e"></script>
 
 <script src="auth.js?v=20260930a&h=9d9fdae3"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261210j";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
+<script>var APP_VER="20261214a";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
    整页重载一遍 → 465KB 主文档+212KB supabase+115KB scan-lib 全部重下，慢机几分钟白屏。
    改成「版本真的变了才重载一次」破缓存；同版本反复打开直接走缓存秒开。
@@ -11946,15 +11946,23 @@ function readyCellHtml(c, rk, key, cust){
 
   // 「货好」是不是预约自动来的：还没落库 / 已落库（货好时间 = 预约时间）都算
 
-  const auto = SLB.readyIsAuto ? SLB.readyIsAuto(c) : !!c.autoReady;
+  /* ★ 2026-12-14「车到自动货好」：车已到、数据里还没点货好 → 由 effS 派生成货好。
+     看板不能一边显示「货已好」一边又给个「标记货好」按钮（点了没反应），这里单独标出来。 */
+  const byCar = !!(c.car >= 1 && !c.cx && raw < 1 && c.s >= 1);
 
-  const pill = auto ? '<span class="rdy auto">货已好 · 到点自动</span>'
+  const auto = byCar || (SLB.readyIsAuto ? SLB.readyIsAuto(c) : !!c.autoReady);
 
-    : (c.s >= 1 ? '<span class="rdy ok">货已好</span>' : '<span class="rdy wait">货待确认</span>');
+  const pill = byCar ? '<span class="rdy auto">货已好 · 车到自动</span>'
+
+    : (auto ? '<span class="rdy auto">货已好 · 到点自动</span>'
+
+    : (c.s >= 1 ? '<span class="rdy ok">货已好</span>' : '<span class="rdy wait">货待确认</span>'));
 
   let btn = "";
 
-  if(raw < 1) btn = '<button type="button" class="pbrdy" data-rdy="1" data-rk="' + SLB.esc(rk) + '" data-ck="' + SLB.esc(key) + '" data-cust="' + SLB.esc(cust) + '">标记货好</button>';
+  if(byCar) btn = '<span class="lb">车到自动货好</span>';
+
+  else if(raw < 1) btn = '<button type="button" class="pbrdy" data-rdy="1" data-rk="' + SLB.esc(rk) + '" data-ck="' + SLB.esc(key) + '" data-cust="' + SLB.esc(cust) + '">标记货好</button>';
 
   else if(raw === 1) btn = '<button type="button" class="pbrdy undo" data-rdy="0" data-rk="' + SLB.esc(rk) + '" data-ck="' + SLB.esc(key) + '" data-cust="' + SLB.esc(cust) + '">撤销货好</button>';
 
