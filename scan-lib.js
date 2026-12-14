@@ -278,8 +278,15 @@ window.ScanLib = (function () {
      这样工人手机上点"下一步"是从「货好」继续往前走，不会出现"点了没反应"。 */
   function readyAuto(c){ c = c || {}; return (c.rt || 0) > 0 && Date.now() >= (c.rt || 0); }
   function rawS(c){ return Math.min(3, (c && c.s) || 0); }
+  /* ---- 车到自动货好（2026-12-14 用户要求）------------------------------------
+     司机签到「车已到」（cx=0、car>=1）后，即使没人点过「货好」，也按「货好」看。
+     跟预约货好一样只做「有效工序」派生：三端（内部大屏/门口大屏/扫码/看板）
+     统一走 effS()，显示立刻一致；不动真实 s/t/by/rv，因此不产生任何额外云端写入／流量。
+     车被取消(cx=1)或撤回(car=0) → 自动退回「货待确认」，不留半截状态。 */
+  function carAuto(c){ c = c || {}; return (c.car || 0) >= 1 && !(c.cx || 0); }
   function effS(c){
     var s = rawS(c);
+    if (s < 1 && carAuto(c)) return 1;
     return (s < 1 && readyAuto(c)) ? 1 : s;
   }
   /* 这一格的「货好」是不是预约自动来的（管理端要标出来，别让人以为是现场点的）：
@@ -1886,7 +1893,7 @@ window.ScanLib = (function () {
     effS: effS, rawS: rawS, readyAuto: readyAuto, readyIsAuto: readyIsAuto,
     bzExempt: bzExempt, bzEff: bzEff,    custGroups: custGroups, progStats: progStats, progOf: progOf,
     p2: p2, ymdOf: ymdOf, todayYmd: todayYmd, shiftYmd: shiftYmd, normDate: normDate,
-    isDoneCell: isDoneCell, boardRows: boardRows, boardStats: boardStats, groupByLogistics: groupByLogistics,
+    isDoneCell: isDoneCell, carAuto: carAuto, boardRows: boardRows, boardStats: boardStats, groupByLogistics: groupByLogistics,
     notePlanCloud: notePlanCloud, planCacheSuspect: planCacheSuspect, rawPlanLen: rawPlanLen,
     verWatch: verWatch, planNameOf: planNameOf,
     sha256Hex: sha256Hex,
