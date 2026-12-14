@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261210i&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261210j&h=ce98b7c1"></script>
 
 <script src="scan-lib.js?v=20261030a"></script>
 
@@ -401,6 +401,13 @@
 
   .no .pl{flex:0 1 auto;min-width:0;margin-left:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
+  /* ★ 2026-12-14「单号列改发货/退货」：按发布人判定（张敬明=退货，其余=发货）。
+     只做展示标记，不动任何数量/统计；徽章用现成 --green/--red 配色，跟大屏一致。 */
+  .no .sn.stag{font-family:inherit;letter-spacing:.5px;display:inline-block;padding:1px 7px;
+    border-radius:6px;font-weight:800;font-size:.92em;line-height:1.3;white-space:nowrap;}
+  /* ★  specificity 必须 >= .no .sn（0,2,0），否则 color:var(--txt) 会盖掉徽章配色 */
+  .no .sn.stag-ship{color:var(--green);background:rgba(61,220,151,.12);box-shadow:inset 0 0 0 1px rgba(61,220,151,.38);}
+  .no .sn.stag-ret{color:var(--red);background:rgba(255,93,93,.13);box-shadow:inset 0 0 0 1px rgba(255,93,93,.42);}
   .no .sep{opacity:.45;margin:0 3px;}
 
   /* 代码列里查不到时的占位：只报「未编代码」，**绝不回落客户名**（和门口保密屏同口径） */
@@ -1076,7 +1083,7 @@ body.mb .fold-cols{top:2px;right:4px;font-size:9px;padding:1px 6px;}
 
         <th class="idx">序号</th><th>客户</th><th>送达方代码</th><th>吨位</th>
 
-        <th>单号</th><th>工序</th><th>车辆</th><th>品一质保书</th><th>工序更新</th><th>车辆更新</th>
+        <th>发货/退货</th><th>工序</th><th>车辆</th><th>品一质保书</th><th>工序更新</th><th>车辆更新</th>
 
       </tr></thead>
 
@@ -1804,7 +1811,12 @@ function rowHtml(r, i){
 
   const plCell = r.planner ? '<span class="pl"><span class="sep">·</span>' + esc(r.planner) + "</span>" : "";
 
-  const noCell = '<span class="no"><span class="sn">' + esc(r.no || "（无单号）") + "</span>" + plCell + "</span>";
+  /* ★ 2026-12-14：单号列改「发货/退货」标记，按发布人判定（张敬明=退货，其余=发货）；不显示单号 */
+  const isRet = r.planner === "张敬明";
+  const stTag = isRet
+    ? '<span class="sn stag stag-ret">退货</span>'
+    : '<span class="sn stag stag-ship">发货</span>';
+  const noCell = '<span class="no">' + stTag + plCell + "</span>";
 
   /* 行标识写进 data-rid：★ 这里只放**纯数字短 id**，绝不写 rk|ck
      （门口大屏是保密版，标签属性里也不能出现客户名） */
@@ -3152,7 +3164,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261210i";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261210j";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
