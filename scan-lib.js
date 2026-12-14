@@ -278,15 +278,18 @@ window.ScanLib = (function () {
      这样工人手机上点"下一步"是从「货好」继续往前走，不会出现"点了没反应"。 */
   function readyAuto(c){ c = c || {}; return (c.rt || 0) > 0 && Date.now() >= (c.rt || 0); }
   function rawS(c){ return Math.min(3, (c && c.s) || 0); }
-  /* ---- 车到自动货好（2026-12-14 用户要求）------------------------------------
+  /* ---- 车到自动货好（2026-12-14 用户要求，★ 同日改为只对退货单生效）----------
      司机签到「车已到」（cx=0、car>=1）后，即使没人点过「货好」，也按「货好」看。
      跟预约货好一样只做「有效工序」派生：三端（内部大屏/门口大屏/扫码/看板）
      统一走 effS()，显示立刻一致；不动真实 s/t/by/rv，因此不产生任何额外云端写入／流量。
-     车被取消(cx=1)或撤回(car=0) → 自动退回「货待确认」，不留半截状态。 */
-  function carAuto(c){ c = c || {}; return (c.car || 0) >= 1 && !(c.cx || 0); }
-  function effS(c){
+     车被取消(cx=1)或撤回(car=0) → 自动退回「货待确认」，不留半截状态。
+     ★★ 2026-12-14 用户改口径：**只有退货单**（发布人=张敬明）车到才自动货好；
+        发货单恢复原来行为 —— 车到了也得有人点「货好」，不许自动跳。
+        所以 isRet=false 时 carAuto() 一律 false（发货单彻底不受影响）。 */
+  function carAuto(c, isRet){ c = c || {}; if(!isRet) return false; return (c.car || 0) >= 1 && !(c.cx || 0); }
+  function effS(c, isRet){
     var s = rawS(c);
-    if (s < 1 && carAuto(c)) return 1;
+    if (s < 1 && carAuto(c, isRet)) return 1;
     return (s < 1 && readyAuto(c)) ? 1 : s;
   }
   /* 这一格的「货好」是不是预约自动来的（管理端要标出来，别让人以为是现场点的）：
@@ -566,6 +569,7 @@ window.ScanLib = (function () {
   function progStats(rec, prog){
     prog = prog || {};
     var rk = recKeyOf(rec);
+    var isRet = isRetRec(rec);              // ★ 只有退货单车到才自动货好
     if (!rk) return { total: 0, done: 0, car: 0, step: 0, last: 0, touched: 0 };
     var keys = {};
     ((rec && rec.rows) || []).forEach(function (r) { keys[custKeyOf(r)] = 1; });
@@ -573,7 +577,7 @@ window.ScanLib = (function () {
     Object.keys(keys).forEach(function (ck) {
       total++;
       var c = (prog[rk] || {})[ck] || {};
-      var s = effS(c);                       // 预约到点的算「货好」，跟各端显示同一个口径
+      var s = effS(c, isRet);                // 预约到点算「货好」；车到自动货好只对退货单生效
       if (s >= 3) done++;
       if ((c.car || 0) >= 1) car++;
       if (s > 0 || (c.car || 0) > 0) touched++;
@@ -589,10 +593,13 @@ window.ScanLib = (function () {
     var m = (prog || {})[recKeyOf(rec)];
     var c = (m && m[ck]) || {};
     return {
-      s: effS(c), rs: rawS(c),
+      s: effS(c, isRetRec(rec)), rs: rawS(c),
       t: c.t || 0, car: c.car || 0, ct: c.ct || 0, u: c.u || 0,
       by: raw(c.by), rv: c.rv || 0, cx: c.cx || 0, rt: c.rt || 0,
-      autoReady: rawS(c) < 1 && readyAuto(c)
+      autoReady: rawS(c) < 1 && readyAuto(c),
+      /* ★ 退货判定随视图一起带走：各端（看板/大屏/扫码）判断「是不是退货」用这一个值，
+         不用各写各的判定，口径不会跑偏。 */
+      isRet: isRetRec(rec), planner: planNameOf(rec)
     };
   }
 
@@ -652,6 +659,7 @@ window.ScanLib = (function () {
       if (!rec) return;
       var rk = recKeyOf(rec);
       if (!rk) return;
+      var isRet = isRetRec(rec);              // ★ 只有退货单车到才自动货好（发布人=张敬明）
       custGroups(rec).forEach(function (g) {
         var d = normDate(g.shipdate);
         var isToday = (d === today);
@@ -677,12 +685,12 @@ window.ScanLib = (function () {
           logistics: g.logistics, remark: g.remark,
           ton: g.ton, qty: g.qty, nrow: g.nrow, models: g.models,
           // 有效工序：预约货好时间一到就自动算「货好」（货已好），不需要人去点
-          s: effS(c), car: carv, cx: cxv,
+          s: effS(c, isRet), car: carv, cx: cxv,
           t: c.t || 0, ct: c.ct || 0, u: c.u || 0, by: raw(c.by),
           rt: c.rt || 0, autoReady: readyIsAuto(c),
           bz: bzEff(c.bz, g.customer), bzt: c.bzt || 0, bzb: raw(c.bzb),
           bzAuto: !(c.bz || 0) && bzExempt(g.customer),
-          no: raw(rec.no), planner: planNameOf(rec),
+          no: raw(rec.no), planner: planNameOf(rec), isRet: isRet,
           done: done, isToday: isToday, isYesterday: isYest, stale: !isToday
         });
       });
@@ -822,6 +830,11 @@ window.ScanLib = (function () {
     }
     return "";
   }
+
+  /* ---- 退货判定 · 唯一出处（2026-12-14）------------------------------------
+     发布人 = 张敬明 → 这张单是**退货**（与两个大屏的「发货/退货」徽章、退货排最后、
+     查看页的退货红章完全同源）。所有地方都走这个函数，别再各写各的判断。 */
+  function isRetRec(rec){ return planNameOf(rec) === "张敬明"; }
 
   /* ---- 按物流公司分组（司机扫一个码进来，先找自己那家物流的车） ---- */
   function groupByLogistics(rows){
@@ -1895,7 +1908,7 @@ window.ScanLib = (function () {
     p2: p2, ymdOf: ymdOf, todayYmd: todayYmd, shiftYmd: shiftYmd, normDate: normDate,
     isDoneCell: isDoneCell, carAuto: carAuto, boardRows: boardRows, boardStats: boardStats, groupByLogistics: groupByLogistics,
     notePlanCloud: notePlanCloud, planCacheSuspect: planCacheSuspect, rawPlanLen: rawPlanLen,
-    verWatch: verWatch, planNameOf: planNameOf,
+    verWatch: verWatch, planNameOf: planNameOf, isRetRec: isRetRec,
     sha256Hex: sha256Hex,
     KEY_STAFF: KEY_STAFF, staffUsers: staffUsers, staffLogin: staffLogin, staffSession: staffSession,
     staffPersist: staffPersist,
