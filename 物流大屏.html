@@ -408,6 +408,12 @@
   /* ★  specificity 必须 >= .no .sn（0,2,0），否则 color:var(--txt) 会盖掉徽章配色 */
   .no .sn.stag-ship{color:var(--green);background:rgba(61,220,151,.12);box-shadow:inset 0 0 0 1px rgba(61,220,151,.38);}
   .no .sn.stag-ret{color:var(--red);background:rgba(255,93,93,.13);box-shadow:inset 0 0 0 1px rgba(255,93,93,.42);}
+  /* ★ 2026-12-14：退货行整行醒目区分（发布人=张敬明）。只做展示，不动任何数量/统计。
+     淡红底铺满整行 + 加粗红色左边条；!important 压过 st0~st3/done 的工序渐变底。
+     ★ 不影响 tr.hot 金色光标（那是序号 span.n 自己的背景）与 jump 位移动画。 */
+  tbody tr.is-ret td{background:rgba(255,93,93,.11)!important;}
+  tbody tr.is-ret td:first-child{box-shadow:inset 6px 0 0 var(--red)!important;}
+  tbody tr.is-ret .cust{color:#ffd9d9;}
   .no .sep{opacity:.45;margin:0 3px;}
 
   /* 代码列里查不到时的占位：只报「未编代码」，**绝不回落客户名**（和门口保密屏同口径） */
@@ -1822,7 +1828,7 @@ function rowHtml(r, i){
      （门口大屏是保密版，标签属性里也不能出现客户名） */
   const rid = ridOf(r);
 
-  return '<tr class="' + (r.done ? "done" : "st" + s) + '" data-rid="' + rid + '">' +
+  return '<tr class="' + (r.done ? "done" : "st" + s) + (isRet ? " is-ret" : "") + '" data-rid="' + rid + '">' +
 
     '<td class="idx"><i class="gcur"></i><span class="n">' + (i + 1) + '</span></td>' +
 
@@ -3169,7 +3175,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261214a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
+const APP_VER = "20261214c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 innr 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "innr", pageVer: APP_VER, skip: () => !!(nightPaused() || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
