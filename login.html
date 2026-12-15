@@ -5,15 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>铸运通发货协作系统 · 登录</title>
 <link rel="manifest" href="manifest.json">
+<!-- 性能（2026-12-15）：登录页原来 3 个脚本全在 body 末尾同步串行下载（其中 supabase.min.js 212KB），
+     背景图也要等 CSS 解析完才开始取 → 首屏和背景都慢。这里效仿主站：head 一开始就并行 preload，
+     执行顺序完全不变（preload 只提前下载，不改同步语义），弱网下首屏明显变快。 -->
+<link rel="preload" as="image" href="login-bg.jpg">
+<link rel="preload" as="script" href="cloud-config.js">
+<link rel="preload" as="script" href="supabase.min.js?v=lib">
+<link rel="preload" as="script" href="auth.js?v=20260930a">
+<link rel="preconnect" href="https://zxnxvbghsfwsikyncbus.supabase.co" crossorigin>
+<link rel="dns-prefetch" href="https://zxnxvbghsfwsikyncbus.supabase.co">
 <style>
   :root{ --brand:#2563eb; --brand-d:#1e4fb0; --bg:#0b1220; --txt:#1f2733; --muted:#7a8699; }
   *{box-sizing:border-box;}
   html,body{height:100%;margin:0;}
   body{font-family:-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;
-    background:linear-gradient(160deg,rgba(11,18,32,.78) 0%,rgba(11,18,32,.45) 45%,rgba(11,18,32,.82) 100%),url(login-bg.jpg) center/cover no-repeat fixed;
+    /* 2026-12-15 性能：去掉 background-attachment:fixed —— 它会给背景建独立合成层，
+       弱机/软件渲染下每次重绘都要重新采样整张 1600×900 图，是「背景反应太慢」主因。
+       登录页不滚动，scroll 视觉完全一样，但省掉每层重绘。渐变遮罩保留原观感。 */
+    background:linear-gradient(160deg,rgba(11,18,32,.78) 0%,rgba(11,18,32,.45) 45%,rgba(11,18,32,.82) 100%),url(login-bg.jpg) center/cover no-repeat;
+    background-color:#0b1220;
     color:#e6edf6;display:flex;align-items:center;justify-content:center;padding:20px;}
-  .card{width:100%;max-width:380px;background:rgba(255,255,255,.04);border:1px solid rgba(120,170,255,.18);
-    border-radius:18px;padding:30px 24px;box-shadow:0 20px 60px rgba(0,0,0,.45);backdrop-filter:blur(6px);}
+  .card{width:100%;max-width:380px;background:rgba(17,26,45,.82);border:1px solid rgba(120,170,255,.18);
+    /* 2026-12-15 性能：去掉 backdrop-filter:blur(6px) —— 软件渲染下模糊整个背景层极慢，
+       改成略深的半透明底（.82），既保留玻璃质感又不用每帧做高斯模糊。 */
+    border-radius:18px;padding:30px 24px;box-shadow:0 20px 60px rgba(0,0,0,.45);}
   .brand{display:flex;align-items:center;gap:12px;margin-bottom:22px;}
   .brand img{width:46px;height:46px;border-radius:12px;box-shadow:0 6px 18px rgba(37,99,235,.4);}
   .brand .t1{font-size:20px;font-weight:800;letter-spacing:1px;}
@@ -101,7 +116,13 @@
   })();
 
   function err(m){ $("msg").textContent = m || ""; }
-  function busy(b){ $("loginBtn").disabled = b; $("loginBtn").textContent = b ? "登录中…" : "登 录"; }
+  function busy(b){
+    $("loginBtn").disabled = b;
+    $("loginBtn").textContent = b ? "登录中…" : "登 录";
+    /* 2026-12-15：弱网下给一点进度反馈，别让用户对着「登录中…」发呆以为卡死 */
+    if (b) { err("正在连接云端，请稍候…"); $("msg").style.color = "#9fb3d1"; }
+    else { $("msg").style.color = ""; }
+  }
 
   async function doLogin(){
     const id = $("ac").value.trim(), pw = $("pw").value;
