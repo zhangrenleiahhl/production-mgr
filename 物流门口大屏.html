@@ -328,6 +328,16 @@
 
   tbody tr.done td.idx .n{color:#8fe8c2;background:rgba(61,220,151,.09);}
 
+  /* ★ 2026-12-15：退货序号单独计数（发货 1..N / 退货 1..M）。
+     数字本身仍跟着行状态换色（工序信息一点不丢），只在前面加一枚红色「退」角标
+     把两组序号分开 —— 角标走伪元素，不进 DOM 文本：序号格对内仍是纯数字
+     （保密口径与既有断言都不受影响）。 */
+  tbody tr.is-ret td.idx .n::before{content:"退";font-size:.6em;font-weight:800;
+    color:#ff7a7a;margin-right:2px;vertical-align:1px;letter-spacing:0;}
+
+  /* 刚推进过的那一行整行镀金（hot），角标跟着一起变金才不突兀 */
+  tbody tr.hot td.idx .n::before{color:#2b1c00;}
+
 
 
 
@@ -2001,7 +2011,7 @@ function rowHtml(r, i){
 
   return '<tr class="' + (r.done ? "done" : "st" + s) + (isRet ? " is-ret" : "") + '" data-rid="' + rid + '">' +
 
-    '<td class="idx"><i class="gcur"></i><span class="n">' + (i + 1) + '</span></td>' +
+    '<td class="idx"><i class="gcur"></i><span class="n">' + (r.seq != null ? r.seq : (i + 1)) + '</span></td>' +
 
     '<td>' + stale + codeCell + "</td>" +
 
@@ -2753,6 +2763,17 @@ function render(){
   rows = rows.filter(function(r){ return r.planner !== "张敬明"; })
               .concat(rows.filter(function(r){ return r.planner === "张敬明"; }));
 
+  /* ★ 2026-12-15 用户要求「退货在大屏上的序号单独计数」：
+     发货组 1..N、退货组 1..M 各自从 1 开始。
+     原来序号是全表连号（退货排在发货后面 → 号接着往后数），
+     现场念「退货第几单」得先减掉发货行数，容易说错。
+     组内顺序沿用上面的稳定分区结果（每组内部仍是 boardRows 原排序）。 */
+  let nShip = 0, nRet = 0;
+  rows.forEach(function (r) {
+    if (r.planner === "张敬明") { r.seq = ++nRet; }
+    else { r.seq = ++nShip; }
+  });
+
   const s = SL.boardStats(rows);
 
   const fp = rows.map(r => [r.ck, r.rk, r.s, r.car, r.cx, r.u, r.by, r.t, r.ct, r.bz].join(":")).join("|") + "#" + rows.length;
@@ -3276,7 +3297,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261215b";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261215c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
