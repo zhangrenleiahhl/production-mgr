@@ -18,7 +18,7 @@
 
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 
-<script src="scan-lib.js?v=20261215e"></script>
+<script src="scan-lib.js?v=20261215f"></script>
 
 <script src="staff-config.js?v=20260924c"></script>
 
@@ -295,6 +295,11 @@
   .lkbar:active{background:#e2e8f0;}
 
   .undo.lkb{background:#f1f5f9;color:#cbd5e1;border-color:#e2e8f0;}
+
+  /* ★ 2026-12-15 用户要求「退货不用确认质保书」：退货行不显示质保书按钮，
+     换成一条说明（跟 lkbar 一样的灰调，但文案说清楚是「不适用」而不是「没权限」）。 */
+  .bzna{width:100%;text-align:left;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;
+    color:#94a3b8;font-size:13px;font-weight:700;padding:9px 11px;font-family:inherit;}
 
   .needcar{display:flex;gap:7px;align-items:flex-start;font-size:13px;line-height:1.4;color:#b45309;
 
@@ -696,7 +701,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261215e";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261215f";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1449,11 +1454,16 @@ function rowHtml(r){
 
         : '<button type="button" class="go fin" data-go="0">已完成 ✓（再点无变化）</button>');
 
+  /* ★ 2026-12-15 用户要求「退货不用确认质保书」：
+     这一行要不要让人确认质保书 —— 口径唯一出处 SL.bzState（退货单 → 'na' 不适用）。 */
+  const bzSt = SL.bzState ? SL.bzState(r) : ((r.bz || 0) >= 1 ? "ok" : "pending");
+  const bzNA = (bzSt === "na");
+
   const tsTxt = (r.t ? "工序 <b>" + esc(SL.STEP_NAME[s]) + "</b> " + esc(SL.fmtHM(r.t)) + (r.by ? " · " + esc(r.by) : "") : "") +
 
                 (r.ct ? "　车已到 <b>" + esc(SL.fmtHM(r.ct)) + "</b>" : "") +
 
-                (r.bz && r.bzt ? "　质保书 <b>" + esc(SL.fmtHM(r.bzt)) + "</b>" + (r.bzb ? " · " + esc(r.bzb) : "") : "");
+                (!bzNA && r.bz && r.bzt ? "　质保书 <b>" + esc(SL.fmtHM(r.bzt)) + "</b>" + (r.bzb ? " · " + esc(r.bzb) : "") : "");
 
   /* ★ 2026-12-15：这一行是不是退货（判定唯一出处 SL.isRetRec，行上已带 isRet） */
 
@@ -1505,7 +1515,12 @@ function rowHtml(r){
 
           '</div></div>'
 
-        : (lkBz
+        : (bzNA
+
+            /* ★ 2026-12-15：退货不用确认质保书 —— 不给按钮，直接说明（免得现场以为漏了） */
+            ? '<div class="row2"><div class="bzna">🚫 退货不用确认质保书</div></div>'
+
+            : (lkBz
 
             ? '<div class="row2"><button type="button" class="lkbar" data-lock="' + esc(lkBz) +
 
@@ -1517,7 +1532,7 @@ function rowHtml(r){
 
                 '<button type="button" class="' + (r.bz ? "act2" : "") + '" data-bz="1">✓ 质保书好了</button>' +
 
-              '</div></div>')) +
+              '</div></div>'))) +
 
       '<div class="row2">' + (cancelled
 
@@ -1705,6 +1720,12 @@ function setBz(rk, ck, v){
 
   if (!session()){ tip("请先登录", "err"); return; }
 
+  /* ★ 2026-12-15 用户要求「退货不用确认质保书」：页面级拦截（第一道）。
+     公共库 applyBz 里还有一道硬拦（双保险，任何入口都标不了）。 */
+  const _bzRow = ROWS.find(function(r){ return r.rk === rk && r.ck === ck; });
+
+  if (_bzRow && SL.bzNeeded && !SL.bzNeeded(_bzRow)){ tip("退货不用确认质保书"); return; }
+
   const lk = SL.opBlock(who(), "bz");           // ★ 分工硬拦
 
   if (lk){ lockTip(lk); return; }
@@ -1719,7 +1740,7 @@ function setBz(rk, ck, v){
 
   SL.uiConfirm("确认【" + cust + "】的品一质保书已经" + (v ? "备好了？" : "没好？（撤掉「已备好」）"), () => {
 
-    const r = SL.applyBz(PROG, rk, ck, v, who());
+    const r = SL.applyBz(PROG, rk, ck, v, who(), _bzRow ? !!(_bzRow.isRet || SL.rowIsRet(_bzRow)) : false);
 
     if (!r.changed){ tip(r.blocked || (v ? "已经是「质保书好了」" : "本来就是「质保书未好」")); return; }
 
