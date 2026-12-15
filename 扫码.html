@@ -16,7 +16,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261214a&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261215a&h=7740aed0"></script>
 
 <script src="scan-lib.js?v=20261214d"></script>
 
@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261214a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261215a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -965,6 +965,24 @@ async function saveProg(msg){
   return ok;
 
 }
+
+
+/* ★ 2026-12-15：点完「货好」立刻退出页面 —— pending 标志已经先落盘，
+   下次打开一定会补传；但「再也不打开」就永远传不上去。
+   这里在页面被隐藏/退出时尽力补推一次（best-effort：浏览器可能掐掉请求，
+   传不上去也不影响 —— pending 机制兜底，下次打开必定重试）。 */
+function flushOnHide(){
+  try{
+    if (!isPending()) return;
+    if (!(window.CloudSync && CloudSync.ready())) return;
+    Promise.resolve(CloudSync.push(KEY_PROG, PROG))
+      .then(function(ok){ setPending(!ok); }).catch(function(){});
+  }catch(e){}
+}
+try{
+  document.addEventListener("visibilitychange", function(){ if (document.hidden) flushOnHide(); });
+  window.addEventListener("pagehide", flushOnHide);
+}catch(e){}
 
 
 
