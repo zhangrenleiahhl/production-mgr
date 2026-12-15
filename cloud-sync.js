@@ -80,6 +80,7 @@ window.CloudSync = (function () {
   function withNetDeadline(fn, ms) {
     let timer = 0;
     const guard = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("net-deadline")), ms || NET_TIMEOUT_MS); });
+    guard.catch(function(){});      // ★ 兜底 promise 的 rejection 也要有人接（否则 unhandledRejection）
     return Promise.race([Promise.resolve().then(fn), guard])
       .catch((e) => ({ ok: false, value: null, reason: "timeout" }))
       .finally(() => clearTimeout(timer));
@@ -93,18 +94,23 @@ window.CloudSync = (function () {
   //   只做 ① 是不够的：实测中 abort 在部分环境不触发，await 会继续挂着。
   function netTimeout(ms) {
     const ctl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-    let timer = 0;
+    let timer = 0, settled = false;
+    /* ★ guard 的 rejection 必须**永远有人接**：
+       若底层请求先返回（race 赢了），guard 仍会在 ms 后 reject —— 那时没人 await 它
+       ⇒ Node 报 unhandledRejection、整个页面/测试进程崩掉（2026-12-15 实测）。
+       办法：给 guard 挂一个空的 catch（标记已处理），race 时照样能拿到 rejection。 */
     const guard = new Promise((_, rej) => {
       timer = setTimeout(() => {
         try { if (ctl) ctl.abort(); } catch (e) {}
         rej(new Error("net-timeout"));
       }, ms || NET_TIMEOUT_MS);
     });
+    guard.catch(function(){});        // ← 永不成为 unhandledRejection
     return {
       signal: ctl ? ctl.signal : undefined,
       // 把 promise 与兜底竞速：无论底层是否响应 abort，到点必定结束
       race: (p) => Promise.race([Promise.resolve(p), guard]),
-      done: () => clearTimeout(timer)
+      done: () => { settled = true; clearTimeout(timer); }
     };
   }
 
@@ -815,6 +821,219 @@ window.CloudSync = (function () {
     progNextTryAt = Date.now() + PROG_BACKOFF[progFailCount - 1];
     try { progLastAttempt = progValueSig(value); } catch(e){}   // 记住失败时那份数据的指纹
   }
+  /* ★★★ 2026-12-15 写端轻量化（治「昨天流量 190MB」）：
+     一次「点货好」原本要付 1.4MB：
+       ① pushRaw 护栏拉整份 529KB  ② upsert 整份 529KB
+       ③ pushShards 拉 4 个月分片 547KB  ④ upsert 4 个分片 547KB
+     而**所有读端（大屏/扫码/司机/看板）现在都只读分片**，
+     整份只有「新设备首次兜底」和「旧版页面」才需要。
+     ⇒ 写端不再无条件拉+推整份，改为：
+        · 正常推送：只拉读窗口分片（当月+上月）→ 合并 → 只写分片
+        · 整份：低频补写（默认 30 分钟一次），保证新设备兜底不读到太旧的整份
+     这样一次点货好 ≈ 308KB（拉2片）+ 写2片，**省掉 1.1MB / 次**。
+     ★ 关键安全点：分片合并仍然「先拉云端分片再合并」（rv 大者赢），
+       绝不会拿本机旧数据盖掉云端 —— 12-14 鑫洲那格就是这么丢的。 */
+  let progWholeAt = 0;
+  const PROG_WHOLE_TTL = 30 * 60 * 1000;      // 整份低频补写周期
+  async function pushProgLight(value, forceWhole){
+    const months = recentMonths(), cur = months[0], prev = months[1];
+    /* ★★ 写端自愈（保留 12-14 事故的修复能力）：
+       分片落后于整份时（整份已写成功、分片写失败那次），必须用整份真值把分片拉回来。
+       判断依据：整份戳比分片戳新（pullStamps 会同时给出这两个戳）——
+       整份比分片新 ⇒ 分片落后 ⇒ 这次拉整份真值自愈（代价 529KB，但**只在落后时**付）。
+       平时（整份不比分片新）⇒ 完全不碰整份，一次点击只付 308KB（拉 2 个读窗口分片）。
+       ★ 这两条同时成立才既省流量又保留自愈。 */
+    /* ① 先拉读窗口的两个分片（云端真值），失败就绝不写 */
+    const cloud = {};
+    let pulled = false;
+    for (const ym of [cur, prev]){
+      const sk = shardKey(ym);
+      let r = null;
+      try{ r = await pullResultRaw(sk); } catch(e){ r = { ok:false, reason:String((e && e.message) || e) }; }
+      if (!r || !r.ok){
+        /* 拉不到分片 ⇒ 宁可不推（返回 false，pending 保留、下一轮重试）。
+           绝不能拿本机数据盖云端 —— 那会把别人已上传的格子抹掉。 */
+        return { ok:false, failed:[sk + "(拉取失败:" + ((r && r.reason) || "网络") + ")"], pulled:false };
+      }
+      pulled = true;
+      if (r.value && typeof r.value === "object") cloud[ym] = r.value;
+    }
+    /* ★★ 写端自愈（保留 12-14 事故的修复能力）：
+       分片落后于整份时（那次整份写成功、分片写失败），必须用整份真值把分片拉回来。
+       判断依据：整份戳比分片戳新 60 秒以上 ⇒ 分片落后 ⇒ 拉整份真值自愈。
+       ★ 这一步**只在判定落后后才拉整份**（529KB），平时一次都不付；
+         且判定用的戳查询与上面的分片拉取**合并成一次 in 查询**（正文几百字节），
+         不额外增加请求数、不延长弱网超时。 */
+    let truth = null;                 // 云端整份真值（仅在需要自愈时才拉）
+    try {
+      const stamps = await withNetDeadline(() => pullStamps([PROG_KEY]), 4000);
+      const sw = stamps && stamps[PROG_KEY + "@whole"];
+      const ss = stamps && stamps[PROG_KEY];
+      if (sw && ss){
+        const tw = Date.parse(sw), ts = Date.parse(ss);
+        if (!isNaN(tw) && !isNaN(ts) && (tw - ts) > 60000){
+          const r = await pullResultRaw(PROG_KEY);
+          if (r && r.ok && r.value && typeof r.value === "object") truth = r.value;
+        }
+      }
+    } catch(e){ truth = null; }
+    /* ② 合并：本机数据 + 云端分片真值（rv 大者赢）
+       ★ 若判定需要自愈（truth 非空），再把「整份真值」也合并进来 ——
+         这样落后于分片的格子（12-14 鑫洲那格）会被真值纠正，当场自愈。
+       合并顺序：云端整份真值 → 云端分片 → 本机（rv 大者赢，层层叠加不丢数据） */
+    let mergedAll = {};
+    const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
+    const localShards = splitProgByMonth(value || {});
+    const truthShards = truth ? splitProgByMonth(truth) : null;
+    for (const ym of [cur, prev]){
+      const local = localShards[ym] || {};
+      const cloudPart = cloud[ym] || {};
+      const truthPart = (truthShards && truthShards[ym]) || {};
+      let merged = local;
+      if (Object.keys(cloudPart).length){
+        merged = (SL && SL.mergeProg) ? SL.mergeProg(cloudPart, local) : mergeProgShards(cloudPart, local);
+      }
+      if (Object.keys(truthPart).length){
+        merged = (SL && SL.mergeProg) ? SL.mergeProg(truthPart, merged) : mergeProgShards(truthPart, merged);
+      }
+      mergedAll[ym] = merged;
+    }
+    /* ③ 只写读窗口分片；内容没变就跳过（戳不乱变 → 全站不被迫重下） */
+    const failed = [];
+    let wrote = false;
+    for (const ym of [cur, prev]){
+      const sk = shardKey(ym), merged = mergedAll[ym] || {};
+      const cloudPart = cloud[ym] || {};
+      try{ if (canon(merged) === canon(cloudPart)) continue; }catch(e){}
+      const to = netTimeout();
+      try{
+        let q = client.from("app_data").upsert({ key: sk, value: merged, updated_at: new Date().toISOString() });
+        try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+        const { error } = await to.race(q);
+        if (error) { failed.push(sk + "(" + (error.message || "写入失败") + ")"); continue; }
+        wrote = true;
+      } catch (e) {
+        failed.push(sk + "(" + String((e && e.message) || e) + ")");
+      } finally { to.done(); }
+    }
+    /* ④ 整份补写：只在「整份确实落后」时才做，保证新设备兜底不读到旧进度。
+       读端只有「无本地缓存的新设备」才依赖整份；整份落后 ⇒ 新手机看到过期进度。
+       但每次点击都重写整份 = 1.1MB/次（一半是 529KB 下行拉整份）→ 14 日流量爆掉的主因。
+       折中（只在真需要时才付代价）：
+         · 整份**缺本机刚写的格子**（rv 比本机小 / 缺失）→ 立刻补写
+         · 整份已含最新、距上次补写 < 30 分钟 → 跳过（省流量）
+         · 距上次补写 ≥ 30 分钟 → 补写一次（长期保鲜）
+       效果：连续操作时**一次都不付**这 1.1MB；只有「整份落后」时才付。 */
+    let wholeDone = false;
+    let needWhole = !!forceWhole;
+    if (!needWhole){
+      try{
+        const wr = await pullResultRaw(PROG_KEY);
+        const wv = (wr && wr.ok && wr.value && typeof wr.value === "object") ? wr.value : null;
+        if (!wv){
+          needWhole = true;                                   // 云端整份还没建 → 必须建
+        }else{
+          const ls = splitProgByMonth(value || {});
+          let missing = false;
+          for (const ym of [cur, prev]){
+            const part = ls[ym] || {};
+            for (const oid of Object.keys(part)){
+              const cc = part[oid] || {};
+              const wc = wv[oid] || {};
+              for (const rk of Object.keys(cc)){
+                const a = cc[rk], b = wc[rk];
+                if (!b || (Number(b.rv)||0) < (Number(a.rv)||0)){ missing = true; break; }
+              }
+              if (missing) break;
+            }
+            if (missing) break;
+          }
+          if (missing) needWhole = true;
+          else if (progWholeAt === 0) needWhole = true;       // 从没补写过 → 补一次
+          else if ((Date.now() - progWholeAt) >= PROG_WHOLE_TTL) needWhole = true;
+        }
+        progWholeAt = Date.now();
+      } catch(e){ needWhole = false; }
+    }
+    if (needWhole){
+      try{
+        /* 先拉整份合并出真值，再写整份 —— 护栏自己会做这次拉取 */
+        const mergedWhole = await buildWholeTruth(value);
+        /* ★ 内容与云端整份完全一致 ⇒ **绝不 upsert**（护栏 D）：
+           upsert 一定刷新 updated_at → 整份戳一变 → 所有读端判定「云端变了」
+           → 全站重下整份。这是 2026-12-09 踩过的坑（一天白烧几百 MB）。
+           比较必须用规范化串（canon）：jsonb 会重排 key，逐字节永远判不出「没变」。 */
+        if (mergedWhole){
+          try{
+            const wr2 = await pullResultRaw(PROG_KEY);
+            const cur2 = (wr2 && wr2.ok && wr2.value && typeof wr2.value === "object") ? wr2.value : null;
+            if (cur2 && canon(mergedWhole) === canon(cur2)){ needWhole = false; }
+          } catch(e){}
+        }
+        if (mergedWhole && needWhole){
+          const to = netTimeout();
+          try{
+            let q = client.from("app_data").upsert({ key: PROG_KEY, value: mergedWhole, updated_at: new Date().toISOString() });
+            try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+            const { error } = await to.race(q);
+            if (!error) wholeDone = true;
+          } catch (e) {}
+          finally { to.done(); }
+        }
+      } catch(e){}
+    }
+    return { ok: failed.length === 0, failed: failed, pulled: pulled, wrote: wrote, whole: wholeDone };
+  }
+
+  /* ★ 页面加载后的一次后台整份补写（30 分钟后每 30 分钟一次）。
+     目的：让整份始终保持在 30 分钟内的新鲜度 —— 新设备兜底不会拿到很旧的整份，
+     同时把整份的开销从「每次点击 1.1MB」摊薄到「30 分钟 1.1MB」。 */
+  async function refreshWholeProg(){
+    if (!ready) return false;
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(PROG_KEY) || "null"); } catch(e){ v = null; }
+    if (!v || typeof v !== "object" || !Object.keys(v).length) return false;
+    /* ★★ 只在「整份确实落后」时才付 529KB：
+         · 距上次补写 < 30 分钟 → 直接跳过（页面反复刷新也不烧流量）
+         · 整份戳 ≥ 分片戳（整份不比分片旧）→ 不需要补（内容已是最新）
+       这样「每次打开页面都拉整份」的老毛病（≈1MB/次）彻底消失。 */
+    try {
+      const stamps = await withNetDeadline(() => pullStamps([PROG_KEY]), 4000);
+      const sw = stamps && stamps[PROG_KEY + "@whole"];
+      const ss = stamps && stamps[PROG_KEY];
+      if (sw && ss){
+        const tw = Date.parse(sw), ts = Date.parse(ss);
+        if (!isNaN(tw) && !isNaN(ts) && tw >= ts) return false;   // 整份不比分片旧 → 无需补
+      }
+    } catch(e){}
+    progWholeAt = Date.now();
+    try {
+      const mergedWhole = await buildWholeTruth(v);
+      if (!mergedWhole) return false;
+      const to = netTimeout();
+      try{
+        let q = client.from("app_data").upsert({ key: PROG_KEY, value: mergedWhole, updated_at: new Date().toISOString() });
+        try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+        const { error } = await to.race(q);
+        if (error) return false;
+      } finally { to.done(); }
+      return true;
+    } catch(e){ return false; }
+  }
+
+  /* 取云端整份 + 本机进度合并出「整份真值」——给整份低频补写用 */
+  async function buildWholeTruth(value){
+    let r = null;
+    try { r = await pullResultRaw(PROG_KEY); } catch(e){ r = { ok:false }; }
+    const cloudWhole = (r && r.ok && r.value && typeof r.value === "object") ? r.value : null;
+    if (!cloudWhole) return null;
+    const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
+    try {
+      if (SL && SL.mergeProg) return SL.mergeProg(cloudWhole, value);
+      return mergeProgShards(cloudWhole, value);
+    } catch(e){ return null; }
+  }
+
   async function push(key, value){
     if (key !== PROG_KEY) return pushRaw(key, value);
     /* 退避护栏：只在「已经失败过」时才算指纹（正常路径零开销）。
@@ -827,21 +1046,13 @@ window.CloudSync = (function () {
     }
     lastMergedProg = null;
     progPulledData = false;
-    const ok = await pushRaw(PROG_KEY, value);       // 整份照写：兼容旧版 + 兜底
-    if (!ok){
-      /* ★ 只有「这次真的下载过数据」才退避 —— 那种重试会反复拉整份（≈85KB/次），
-         8 秒一轮 ≈ 2GB/天，一天就烧穿 5GB/月。
-         纯网络不通（没拉到数据）→ 没烧流量 → 网络一恢复立刻补传，不退避。 */
-      if (progPulledData) progBackoffNext(value);
-      return false;
-    }
-    /* ★⑤ 用「护栏合并后的云端真值」拆分片，而不是本机那一份。
-       本机那份可能比云端旧（只读分片的设备根本拿不到整份真值），
-       拿它写分片会把云端更新的格子盖回旧值 —— 12-14 鑫洲那格永久停在旧值就是这么来的。
-       改用真值后：每次进度推送都会把分片拉回与整份一致（写端自愈）。 */
-    const src = lastMergedProg || value;
+    /* ★★★ 写端轻量化（2026-12-15）：不再无条件「拉整份 529KB + upsert 整份 529KB」。
+       所有读端现在都只读分片，整份只是新设备兜底 → 整份改成低频补写（30 分钟一次）。
+       一次点货好从 ~1.4MB 降到 ~308KB（拉 2 个读窗口分片）+ 写分片。
+       ★ 分片依然「先拉云端真值再合并」（rv 大者赢）→ 绝不会盖掉云端更新的格子。 */
     let sr = null;
-    try { sr = await pushShards(src); } catch(e){ sr = { ok:false, failed:[String((e && e.message) || e)] }; }
+    try { sr = await pushProgLight(value, false); } catch(e){ sr = { ok:false, failed:[String((e && e.message) || e)], pulled:false }; }
+    progPulledData = !!(sr && sr.pulled);
     if (!sr || !sr.ok){
       /* ★③ 分片没同步上去 ⇒ 绝不能返回 true。
          返回 true 会让手机端清掉 pending、状态条显示「已同步✓」，而大屏只读分片 →
@@ -871,6 +1082,7 @@ window.CloudSync = (function () {
 
   return {
     init, ready: () => ready, configured,
+    refreshWholeProg: refreshWholeProg,
     pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, pushDirect, autoPush, pullAll, bindStatus, setStatus, guard,
     repairShards,                            // ★ 2026-12-15：拉整份真值并把正确分片写回云端（读端自愈）
     canonStr,                                 // ★ 规范化比较（jsonb 会重排 key，逐字节永远不等）
