@@ -8,7 +8,7 @@
 <script src="supabase.min.js"></script>
 <script src="cloud-config.js"></script>
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
-<script src="scan-lib.js?v=20261214d"></script>
+<script src="scan-lib.js?v=20261215e"></script>
 <style>
   /* ==========================================================================
      司机到车登记（手机端，一个码通吃，不用登录）
@@ -86,6 +86,17 @@
   .row{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;
     overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.06);}
   .row.done{border-color:#a7f3d0;background:linear-gradient(180deg,#f7fffb,#fff);}
+  /* ★ 2026-12-15 退货行：整行标红 + 「退货」标记（与大屏同一口径 SL.isRetRec）
+     司机页的保密口径不变：这一页依旧只显示送达方代码，红章里没有任何客户信息。 */
+  .row.is-ret{border-color:#fca5a5;background:linear-gradient(180deg,#fff4f4,#fff);
+    box-shadow:0 1px 3px rgba(220,38,38,.12);}
+  .row.is-ret.done{border-color:#fca5a5;background:linear-gradient(180deg,#fff4f4,#fff);}
+  .row.is-ret .rh .name{color:#b91c1c;}
+  .row.is-ret .rh .meta b{color:#b91c1c;}
+  .nameline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+  .ret-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:800;
+    letter-spacing:.5px;line-height:1.8;color:#fff;background:#dc2626;white-space:nowrap;
+    box-shadow:0 0 0 1px rgba(220,38,38,.5);vertical-align:1px;}
   .rh{padding:10px 12px 8px;display:flex;gap:10px;align-items:flex-start;}
   .rh .nm{flex:1;min-width:0;}
   .rh .name{font-size:18px;font-weight:800;line-height:1.35;word-break:break-all;
@@ -166,7 +177,7 @@ const $ = (id) => document.getElementById(id);
 const esc = SL.esc;
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够司机实时，点车已到即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
-const APP_VER = "20261215d";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
+const APP_VER = "20261215e";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 drv 字段同步改
 
 let RECORDS = [], PROG = {}, ROWS = [], SEARCH = "", lastFp = "";
 let DB = [], IDX = { byPair: {}, byCust: {}, byModel: {} };   // 物料库 + 送达方代码索引（保密用）
@@ -378,7 +389,8 @@ async function pull(force){
 
 /* ---------- 渲染 ---------- */
 function render(){
-  ROWS = SL.boardRows(RECORDS, PROG);
+  /* ★ 2026-12-15：退货（发布人=张敬明）排到所有发货后面（与大屏同一份口径 SL.retLast） */
+  ROWS = SL.retLast(SL.boardRows(RECORDS, PROG));
   const left = ROWS.filter(r => !r.car).length;
   const carIn = ROWS.filter(r => r.car).length;
   const missN = ROWS.filter(r => !SL.codeOf(r, IDX)).length;
@@ -417,10 +429,14 @@ function singleHtml(r){
     ? '<div class="big on">✓ 已签到：车已到' + (ts ? "　" + esc(ts) : "") + "</div>" +
       '<div class="r2b"><button type="button" data-car="1" data-v="0">↩ 撤回</button></div>'
     : '<button type="button" class="big" data-car="1" data-v="1">🚚 确认：车已到</button>';
-  return '<div class="row ' + (car ? "done" : "") +
+  /* ★ 2026-12-15：这一趟是不是退货（判定唯一出处 SL.isRetRec） */
+  const isRet = !!(r.isRet || SL.rowIsRet(r));
+  return '<div class="row ' + (car ? "done" : "") + (isRet ? " is-ret" : "") +
     '" data-k="' + esc(r.ck) + '" data-r="' + esc(r.rk) + '" data-code="' + esc(code) + '">' +
     '<div class="rh"><div class="nm">' +
-      '<div class="name' + (SL.codeOf(r, IDX) ? "" : " miss") + '">' + esc(code) + "</div>" +
+      '<div class="nameline"><div class="name' + (SL.codeOf(r, IDX) ? "" : " miss") + '">' + esc(code) + "</div>" +
+      /* ★ 退货红章（放在 .name 外面 —— .name 文本仍只有送达方代码，保密口径不动） */
+      (isRet ? '<span class="ret-tag">退货</span>' : "") + "</div>" +
       '<div class="meta">' +
         "<span>单号 <b>" + esc(r.no || "—") + "</b></span>" +
         "<span>吨位 <b>" + (r.ton ? r.ton.toFixed(1) : "/") + "</b></span>" +
