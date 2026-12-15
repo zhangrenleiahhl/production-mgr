@@ -18,7 +18,7 @@
 
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 
-<script src="scan-lib.js?v=20261214d"></script>
+<script src="scan-lib.js?v=20261215e"></script>
 
 <script src="staff-config.js?v=20260924c"></script>
 
@@ -182,6 +182,26 @@
   .row.done{border-color:#a7f3d0;background:linear-gradient(180deg,#f7fffb,#fff);}
 
   .row.late{border-color:#fecaca;background:linear-gradient(180deg,#fffafa,#fff);}
+
+  /* ★ 2026-12-15 退货行：整行标红 + 「退货」标记，绝不跟发货弄混（与大屏同一口径 SL.isRetRec） */
+
+  .row.is-ret{border-color:#fca5a5;background:linear-gradient(180deg,#fff4f4,#fff);
+
+    box-shadow:0 1px 3px rgba(220,38,38,.12);}
+
+  .row.is-ret.done{border-color:#fca5a5;background:linear-gradient(180deg,#fff4f4,#fff);}
+
+  .row.is-ret .rh .name{color:#b91c1c;}
+
+  .row.is-ret .rh .meta b{color:#b91c1c;}
+
+  .nameline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+
+  .ret-tag{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:800;
+
+    letter-spacing:.5px;line-height:1.8;color:#fff;background:#dc2626;white-space:nowrap;
+
+    box-shadow:0 0 0 1px rgba(220,38,38,.5);vertical-align:1px;}
 
   .rh{padding:11px 12px 9px;display:flex;gap:10px;align-items:flex-start;}
 
@@ -676,7 +696,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261215d";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261215e";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1271,7 +1291,9 @@ function render(){
 
   const recsF = (PFilter && !ONLY) ? RECORDS.filter(function(r){ return ((r && r.planner) || "").trim() === PFilter; }) : RECORDS;
 
-  ROWS = SL.boardRows(recsF, PROG, ONLY ? { onlyRec: ONLY } : {});
+  /* ★ 2026-12-15：退货（发布人=张敬明）排到所有发货后面 + 序号各自独立（与大屏同一份口径 SL.retLast） */
+
+  ROWS = SL.retLast(SL.boardRows(recsF, PROG, ONLY ? { onlyRec: ONLY } : {}));
 
 
 
@@ -1299,7 +1321,11 @@ function render(){
 
   const leftN = ROWS.filter(r => !r.done).length;
 
+  const retN = ROWS.filter(r => r.isRet || SL.rowIsRet(r)).length;
+
   $("sumTxt").innerHTML = "在屏 <b>" + ROWS.length + "</b> 趟 ｜ 没走完 <b>" + leftN + "</b> 趟" +
+
+    (retN ? " ｜ <b style=\"color:#dc2626\">退货 " + retN + "</b> 趟（已排最后）" : "") +
 
     (ONLY ? " ｜ 只显示这一张单" : "") +
 
@@ -1429,13 +1455,23 @@ function rowHtml(r){
 
                 (r.bz && r.bzt ? "　质保书 <b>" + esc(SL.fmtHM(r.bzt)) + "</b>" + (r.bzb ? " · " + esc(r.bzb) : "") : "");
 
+  /* ★ 2026-12-15：这一行是不是退货（判定唯一出处 SL.isRetRec，行上已带 isRet） */
+
+  const isRet = !!(r.isRet || SL.rowIsRet(r));
+
   return '<div class="row ' + (cancelled ? "cx " : "") + (r.done ? "done" : "") + (r.stale && !r.done ? " late" : "") +
+
+    (isRet ? " is-ret" : "") +
 
     '" data-k="' + esc(r.ck) + '" data-r="' + esc(r.rk) + '">' +
 
     '<div class="rh"><div class="nm">' +
 
-      '<div class="name">' + (r.stale ? '<span class="lateTag">昨</span>' : "") + esc(r.customer) + "</div>" +
+      '<div class="nameline"><div class="name">' + (r.stale ? '<span class="lateTag">昨</span>' : "") + esc(r.customer) + "</div>" +
+
+      /* ★ 2026-12-15：退货红章（放在 .name 外面 —— .name 的文本仍只是客户名，既有断言不受影响） */
+
+      (isRet ? '<span class="ret-tag">退货</span>' : "") + "</div>" +
 
       '<div class="meta">' +
 
