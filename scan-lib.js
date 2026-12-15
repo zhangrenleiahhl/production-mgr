@@ -836,6 +836,29 @@ window.ScanLib = (function () {
      查看页的退货红章完全同源）。所有地方都走这个函数，别再各写各的判断。 */
   function isRetRec(rec){ return planNameOf(rec) === "张敬明"; }
 
+  /* ---- 退货：统一「是不是退货」+「排最后 + 序号单独计数」（2026-12-15）------
+     ★ 用户要求「所有界面都变色 + 加退货标记 + 逻辑和大屏一样放到最下面」。
+       大屏当时是在页面里内联实现的（两个大屏各写一份），这轮把它提到公共库，
+       扫码页 / 司机页 / 发货计划系统 / 查看页全部走同一份 —— 口径不会各页跑偏。
+       判定优先用行上自带的 isRet（boardRows 已经带出来了），没有才退回发布人判断。 */
+  function rowIsRet(r){
+    if (!r) return false;
+    if (typeof r.isRet === "boolean") return !!r.isRet;
+    return String(r.planner || "") === "张敬明";
+  }
+  /* 退货排到所有发货之后（组内顺序不动），并给每行算序号：
+     发货组 1..N、退货组 1..M 各自从 1 开始（与大屏口径一致）。 */
+  function retLast(rows){
+    var ship = [], ret = [];
+    (rows || []).forEach(function (r){ (rowIsRet(r) ? ret : ship).push(r); });
+    var out = ship.concat(ret);
+    var nShip = 0, nRet = 0;
+    out.forEach(function (r){
+      try { r.seq = rowIsRet(r) ? (++nRet) : (++nShip); } catch (e) {}
+    });
+    return out;
+  }
+
   /* ---- 按物流公司分组（司机扫一个码进来，先找自己那家物流的车） ---- */
   function groupByLogistics(rows){
     var m = {};
@@ -1909,6 +1932,7 @@ window.ScanLib = (function () {
     isDoneCell: isDoneCell, carAuto: carAuto, boardRows: boardRows, boardStats: boardStats, groupByLogistics: groupByLogistics,
     notePlanCloud: notePlanCloud, planCacheSuspect: planCacheSuspect, rawPlanLen: rawPlanLen,
     verWatch: verWatch, planNameOf: planNameOf, isRetRec: isRetRec,
+    rowIsRet: rowIsRet, retLast: retLast,
     sha256Hex: sha256Hex,
     KEY_STAFF: KEY_STAFF, staffUsers: staffUsers, staffLogin: staffLogin, staffSession: staffSession,
     staffPersist: staffPersist,
