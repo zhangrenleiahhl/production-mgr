@@ -10,6 +10,8 @@ window.CloudSync = (function () {
   const pushedKeys = new Set(); // 本会话推过的键（点红标一键重推）
   let pullErr = false;      // ⚠ 共享状态（会被并发拉取覆盖），仅为兼容旧调用方保留；新代码请用 pullResult
   let lastMergedProg = null;   // ★ 2026-12-15：最近一次「整份进度」护栏合并后的云端真值
+  let progFailCount = 0, progNextTryAt = 0, progLastAttempt = null;   // ★ 进度推送退避（省流量护栏）
+  let progPulledData = false;   // ★ 本次尝试是否真的下载过数据（决定要不要退避）
                               //   分片必须用它重建 —— 只读分片的设备本机没有整份真值，
                               //   拿本机那份写分片会把云端更新的格子盖回旧值（12-14 鑫洲那格就是这么丢的）
 
@@ -172,6 +174,9 @@ window.CloudSync = (function () {
       // ★ pullResult 内部已有 12s 硬超时，这里再加一道更宽的兜底，
       //   保证「先拉云端合并」这一步永远不会把整个 push 挂死。
       const r = await withNetDeadline(() => pullResultRaw(key), NET_TIMEOUT_MS + 3000);
+      /* ★ 记录「这次真的下载到数据了吗」：只有真烧了流量才需要退避；
+         纯网络不通（拉都没成功）→ 不烧流量 → 网络一恢复立刻补传，不该被退避挡住。 */
+      progPulledData = !!(r && r.ok);
       if (!r || !r.ok) { setStatus("连不上云端，已存本机，稍后自动补传", "warn"); return false; }
       if (r.value !== null) {
         const cloudStr = (typeof r.value === "string") ? r.value : JSON.stringify(r.value);
@@ -491,6 +496,7 @@ window.CloudSync = (function () {
        另外只写读端看得见的月份（当月+上月）：历史分片冻结（整份始终保留全量历史，
        且 45 天副本已把近期改动复制进当月分片），每次推送省 ≈340KB。 */
     const failed = [];
+    let pulled = false;
     const targets = Object.keys(shards).filter(function(ym){ return ym === cur || ym === prev; });
     for (const ym of targets){
       const sk = shardKey(ym), part = shards[ym] || {};
@@ -505,6 +511,7 @@ window.CloudSync = (function () {
       }
       let merged = part;
       if (r.value && typeof r.value === "object"){
+        pulled = true;
         merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
         /* ★④ 规范化比较（jsonb 重排 key，逐字节永远不等 → 每次都重写分片 → 戳全变 → 全站重下） */
         try{ if (canon(merged) === canon(r.value)) continue; }catch(e){}
@@ -520,7 +527,7 @@ window.CloudSync = (function () {
         failed.push(sk + "(" + String((e && e.message) || e) + ")");
       } finally { to.done(); }
     }
-    return { ok: failed.length === 0, failed: failed, targets: targets };
+    return { ok: failed.length === 0, failed: failed, targets: targets, pulled: pulled };
   }
 
   async function pullResult(key){
@@ -786,11 +793,48 @@ window.CloudSync = (function () {
     finally { to.done(); }
   }
 
+  /* ★ 2026-12-15 进度推送退避（省流量护栏）：
+     分片失败现在会如实返回 false → 调用方 8 秒一轮自动重试。
+     若分片一直写不进去，每轮都要「拉整份（gzip 后 ~85KB）+ 拉分片（~20KB×2）」，
+     8 秒一轮 ≈ 2GB/天 —— 一天就能烧穿 5GB/月 的额度。
+     这里给进度推送加退避：失败后 1 分钟 → 3 分钟 → 5 分钟（封顶）；
+     ★「本机有新改动」时立即放行 —— 用户刚点的「货好」绝不能被退避挡住。 */
+  const PROG_BACKOFF = [60000, 180000, 300000];
+  /* 便宜够用的「数据变没变」指纹：只要能分辨新旧即可，不需要规范化指纹。
+     canon() 要 38ms + 生成 417KB 字符串，正常路径上太贵；
+     这里用 JSON.stringify(7ms) + 简易哈希，且只在「已经失败过」时才算。 */
+  function progValueSig(v){
+    let s = '';
+    try { s = JSON.stringify(v) || ''; } catch(e){ s = String(v); }
+    let h = 5381;
+    for (let i = 0; i < s.length; i++){ h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; }
+    return s.length + ':' + h;
+  }
+  function progBackoffNext(value){
+    progFailCount = Math.min(progFailCount + 1, PROG_BACKOFF.length);
+    progNextTryAt = Date.now() + PROG_BACKOFF[progFailCount - 1];
+    try { progLastAttempt = progValueSig(value); } catch(e){}   // 记住失败时那份数据的指纹
+  }
   async function push(key, value){
     if (key !== PROG_KEY) return pushRaw(key, value);
+    /* 退避护栏：只在「已经失败过」时才算指纹（正常路径零开销）。
+       老改动 + 退避窗口内 → 一个请求都不发（如实返回 false）；
+       有新改动（用户刚点的货好）→ 立即放行，不受退避影响。 */
+    if (progFailCount > 0){
+      const sig = progValueSig(value);
+      if (sig !== progLastAttempt){ progLastAttempt = sig; progNextTryAt = 0; }   // 新改动 → 立即放行
+      else if (Date.now() < progNextTryAt) return false;
+    }
     lastMergedProg = null;
+    progPulledData = false;
     const ok = await pushRaw(PROG_KEY, value);       // 整份照写：兼容旧版 + 兜底
-    if (!ok) return false;
+    if (!ok){
+      /* ★ 只有「这次真的下载过数据」才退避 —— 那种重试会反复拉整份（≈85KB/次），
+         8 秒一轮 ≈ 2GB/天，一天就烧穿 5GB/月。
+         纯网络不通（没拉到数据）→ 没烧流量 → 网络一恢复立刻补传，不退避。 */
+      if (progPulledData) progBackoffNext(value);
+      return false;
+    }
     /* ★⑤ 用「护栏合并后的云端真值」拆分片，而不是本机那一份。
        本机那份可能比云端旧（只读分片的设备根本拿不到整份真值），
        拿它写分片会把云端更新的格子盖回旧值 —— 12-14 鑫洲那格永久停在旧值就是这么来的。
@@ -804,8 +848,10 @@ window.CloudSync = (function () {
          现场表现就是「我明明点了，大屏一个多小时没反应」，而且永远不重试。
          返回 false → pending 保留 → 下一轮（8 秒）自动重试，状态条如实提示。 */
       setStatusErr("分片未同步 · 大屏可能滞后", (sr && sr.failed && sr.failed[0]) || "分片上传失败");
+      if (progPulledData || (sr && sr.pulled)) progBackoffNext(value);
       return false;
     }
+    progFailCount = 0; progNextTryAt = 0; progLastAttempt = null;   // 成功 → 退避清零
     return true;
   }
 
