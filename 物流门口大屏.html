@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261214a&h=ce98b7c1"></script>
+<script src="cloud-sync.js?v=20261215a&h=7740aed0"></script>
 <script src="cloud-pause.js?v=20261208b"></script>
 
 <script src="scan-lib.js?v=20261214d"></script>
@@ -1167,7 +1167,9 @@ function nightPaused(){
 }
 
 let pollN = 0;           // 轮询计数：定期强制全文拉一次进度（防「戳没变」误判把旧数据锁死）
-let lastForceProg = 0;   // 2026-12-08：自愈强制全量 30分钟→1小时（3s轮询每天白拉96次×494KB≈47MB/台，省一半流量）
+let lastForceProg = 0;
+let lastProgRepairStamp = "";   // ★ 2026-12-15：读端自愈用（记下已查过的整份戳，同一个戳只查一次）
+let progRepairBusy = false;      // ★ 自愈任务别并发   // 2026-12-08：自愈强制全量 30分钟→1小时（3s轮询每天白拉96次×494KB≈47MB/台，省一半流量）
 let pullingProg = false;  // 2026-11-03：0.5s 高频轮询的重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
 
 let progHeal = false;    // 本轮是否发生过「进度缓存中毒自愈」（顶栏提示用）
@@ -1300,6 +1302,35 @@ if (!Promise.allSettled) {
 }
 
 
+
+/* ★ 读端自愈（2026-12-15）：整份戳明显新于分片戳 ⇒ 上一次分片写失败了（以前被静默吞掉）。
+   这里拉一次整份真值、并把正确的分片写回云端，手机端和另一块屏也就跟着收敛了。
+   判据用「整份戳 - 分片戳 > 60 秒」，避开写入端「先写整份、1 秒后写分片」的正常时间差。
+   ★ 全程后台跑，绝不拖慢大屏的正常刷新。 */
+async function progRepair(stamps){
+  try{
+    if (progRepairBusy) return;
+    const shardStamp = (stamps && stamps[SL.KEY_PROG]) || "";
+    const wholeStamp = (stamps && stamps[SL.KEY_PROG + "@whole"]) || "";
+    if (!wholeStamp || !shardStamp) return;
+    const tw = Date.parse(wholeStamp), ts = Date.parse(shardStamp);
+    if (isNaN(tw) || isNaN(ts)) return;
+    if (tw <= ts + 60000) return;                 // 分片不比整份旧 → 没事
+    if (wholeStamp === lastProgRepairStamp) return;   // 同一个戳只查一次
+    if (!(window.CloudSync && CloudSync.repairShards)) return;
+    progRepairBusy = true;
+    lastProgRepairStamp = wholeStamp;
+    let rr = null;
+    try { rr = await withTimeout(CloudSync.repairShards(), 90000); } catch(e){}
+    progRepairBusy = false;
+    if (!rr || !rr.ok || !rr.value || typeof rr.value !== "object") return;
+    const sm2 = SL.mergeProgSafe ? SL.mergeProgSafe(PROG, rr.value)
+                                  : { data: SL.mergeProg(PROG, rr.value), poisoned: false };
+    PROG = sm2.data;
+    progHeal = true;                              // 顶栏提示「已按云端校正本机缓存」
+    try { localStorage.setItem(SL.KEY_PROG, JSON.stringify(PROG)); } catch(e){}
+  } catch(e){}
+}
 
 async function pull(){
 
@@ -1444,6 +1475,9 @@ pollN++;
       if (newProgStamp && !rp.stale){ try { localStorage.setItem("shipping_progress_stamp_v1", newProgStamp); } catch(e){} }
 
     }
+
+    /* ★ 2026-12-15：分片落后时后台自愈（拉整份真值 + 把分片写回），不 await、不拖慢刷新 */
+    try { progRepair(stamps); } catch(e){}
 
     if (!skipDb && rd && rd.ok && Array.isArray(rd.value)){
 
@@ -3242,7 +3276,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261214e";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261215a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
