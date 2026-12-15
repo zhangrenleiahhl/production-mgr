@@ -16,7 +16,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261215b&h=5a982e8d"></script>
+<script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 
 <script src="scan-lib.js?v=20261214d"></script>
 
@@ -676,7 +676,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261215b";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261215d";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1828,6 +1828,10 @@ function boot(){
   if (window.CloudSync){
 
     CloudSync.init();
+    /* ★ 2026-12-15：整份进度低频补写（30 分钟一次）。
+       写端改成「只写分片」后，整份不再每次点击都重写（省 1.1MB/次），
+       但整份仍是「新设备首次兜底」的来源 —— 这里补一次后台刷新，保证整份不 stale。 */
+    setTimeout(function(){ try{ if (CloudSync.refreshWholeProg) CloudSync.refreshWholeProg(); }catch(e){} }, 8000);
 
     try { if (CloudSync.guard) CloudSync.guard(KEY_PROG, SL.guardFn); } catch(e){}
 
