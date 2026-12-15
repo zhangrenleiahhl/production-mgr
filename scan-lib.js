@@ -337,6 +337,23 @@ window.ScanLib = (function () {
   }
   /* 有效质保书状态：真标过（bz>=1）用真值；免质保书客户读成 1；其余 0 */
   function bzEff(bz, cust){ return (bz || 0) >= 1 ? (bz || 0) : (bzExempt(cust) ? 1 : 0); }
+
+  /* ---- 质保书三态口径（2026-12-15 用户要求「退货不用确认质保书」）----------
+     ★ 用户要求：退货单不需要确认品一质保书。
+       退货是「货退回来」，本来就没有品一质保书要备 —— 让他去点「✓ 质保书好了」
+       既没意义，还会卡住流程（已完成的单子撤不了质保书）。
+     口径只此一份（各端都调它，别各写各的）：
+       'na'      → 不适用（退货单）：界面显示「不适用」，不给点按钮
+       'ok'      → 已备好（bz>=1，或免质保书客户自动算已备好）
+       'pending' → 未确认
+     ★ 只改「读」和「拦」，不改云端已有的 bz 数据 —— 以前标过的不动。 */
+  function bzState(row){
+    if (!row) return "pending";
+    if (row.isRet === true || String(row.planner || "") === "张敬明") return "na";
+    return (row.bz || 0) >= 1 ? "ok" : "pending";
+  }
+  /* 这一行要不要让人确认质保书（退货单 → 不要） */
+  function bzNeeded(row){ return bzState(row) !== "na"; }
   function stepBlock(c, to, cust){
     to = parseInt(to, 10) || 0;
     if (to < 2) return "";
@@ -429,9 +446,14 @@ window.ScanLib = (function () {
                effS() 会立刻又把它算成「货好」，看起来像"撤销不生效"。
      已经装货/完成的（s>=2）不许退回：那是现场真做过的动作，不能从管理端抹掉。 */
   /* ---- 品一质保书确认（2026-09-23）：扫码页单独按钮，能设能撤，★ bzv 必须 +1 ---- */
-  function applyBz(prog, rk, ck, v, who){
+  function applyBz(prog, rk, ck, v, who, isRet){
     var c = cellAt(prog, rk, ck);
     var nv = v ? 1 : 0;
+    /* ★ 2026-12-15 用户要求「退货不用确认质保书」：退货单一律不许标/撤质保书。
+       硬拦在公共库里（双保险）：页面不给按钮只是第一道，这里是最后一道。
+       云端已有的 bz 数据一字不动 —— 只是不许再改。 */
+    if (isRet) return { changed: false, cell: c, bz: c.bz || 0,
+                        blocked: "退货不用确认质保书" };
     if ((c.bz || 0) === nv) return { changed: false, cell: c, bz: nv };
     /* ★ 2026-09-24 收紧：已完成(s=3)的单子不许撤质保书 —— 否则会出现「已完成 100% ＋ 质保书未确认」
        的自相矛盾状态（云端取证：有单子就是标好→点完成→又撤质保书弄破的）。
@@ -1927,7 +1949,8 @@ window.ScanLib = (function () {
     applyReady: applyReady, applyReadyAt: applyReadyAt, applyReadyAuto: applyReadyAuto,
     applyBz: applyBz,
     effS: effS, rawS: rawS, readyAuto: readyAuto, readyIsAuto: readyIsAuto,
-    bzExempt: bzExempt, bzEff: bzEff,    custGroups: custGroups, progStats: progStats, progOf: progOf,
+    bzExempt: bzExempt, bzEff: bzEff, bzState: bzState, bzNeeded: bzNeeded,
+    custGroups: custGroups, progStats: progStats, progOf: progOf,
     p2: p2, ymdOf: ymdOf, todayYmd: todayYmd, shiftYmd: shiftYmd, normDate: normDate,
     isDoneCell: isDoneCell, carAuto: carAuto, boardRows: boardRows, boardStats: boardStats, groupByLogistics: groupByLogistics,
     notePlanCloud: notePlanCloud, planCacheSuspect: planCacheSuspect, rawPlanLen: rawPlanLen,
