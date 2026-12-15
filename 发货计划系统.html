@@ -33,7 +33,7 @@
 
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 
-<script src="scan-lib.js?v=20261214d&h=83296015"></script>
+<script src="scan-lib.js?v=20261215e&h=bc0762ae"></script>
 
 <script src="auth.js?v=20260930a&h=9d9fdae3"></script>
 
@@ -97,7 +97,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
 
-<script>var APP_VER="20261215d";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
+<script>var APP_VER="20261215e";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
    整页重载一遍 → 465KB 主文档+212KB supabase+115KB scan-lib 全部重下，慢机几分钟白屏。
    改成「版本真的变了才重载一次」破缓存；同版本反复打开直接走缓存秒开。
@@ -973,6 +973,20 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .rec .acts .btn{flex:1;padding:7px 0;font-size:12px;}
 
+  /* ★ 2026-12-15 退货标记（所有界面统一）：红章「退货」，绝不跟发货弄混 */
+
+  .ret-tag{display:inline-block;margin-left:6px;padding:1px 9px;border-radius:999px;font-size:11px;
+
+    font-weight:800;letter-spacing:.5px;line-height:1.7;color:#fff!important;background:#dc2626!important;
+
+    vertical-align:2px;white-space:nowrap;box-shadow:0 0 0 1px rgba(220,38,38,.5);}
+
+  /* 退货记录卡：淡红底 + 红边，一眼认出 */
+
+  .rec.is-ret{background:#fff5f5;border-color:#f0a5a5;}
+
+  .rec.is-ret .info b{color:#b91c1c;}
+
   .empty{color:#6b7280;font-size:13px;padding:28px;text-align:center;border:1px dashed #d0d7de;background:#fff;}
 
   /* 发布记录分4区（今天之前/今天/明天/明天之后） */
@@ -1280,6 +1294,18 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .pbone .ph .daytag.tmr{background:#1c2f5c;color:#93b7ff;border:1px solid #2c4a8a;}
 
   .pbone .ph .daytag.none{background:#232c3e;color:#9aa8c0;border:1px solid #323f56;}
+
+  /* ★ 2026-12-15 退货单：整块标红 + 「退货」红章（与大屏同一口径 SL.isRetRec） */
+
+  .pbone.is-ret{border-color:#8b2f3a;background:linear-gradient(180deg,#2a1620,#182236);}
+
+  .pbone.is-ret.full{border-color:#8b2f3a;background:linear-gradient(180deg,#2a1620,#182236);}
+
+  .pbone.is-ret .ph{background:linear-gradient(115deg,#3a1d28,#241722);border-bottom-color:#5c2430;}
+
+  .pbone.is-ret .ph b{color:#ff9d9d;}
+
+  .pbone.is-ret table.pbt2 td:first-child{color:#ffb4b4;font-weight:800;}
 
   .pbone .ph .m{font-size:12px;color:#8fa0bd;margin-top:2px;font-variant-numeric:tabular-nums;}
 
@@ -10266,6 +10292,18 @@ function renderRecords(){
 
   list.forEach(rec=>buckets[classifyRec(recShipDate(rec))].push(rec));
 
+  /* ★ 2026-12-15：退货（发布人=张敬明）在每个日期分组里都排到最后 —— 与大屏同一逻辑 */
+
+  Object.keys(buckets).forEach(function(k){
+
+    const arr=buckets[k];
+
+    const isRet=function(r){ return !!(window.ScanLib && window.ScanLib.isRetRec(r)); };
+
+    buckets[k]=arr.filter(function(r){ return !isRet(r); }).concat(arr.filter(isRet));
+
+  });
+
   groups.forEach(g=>{
 
     const arr=buckets[g.key];
@@ -10296,7 +10334,13 @@ function renderRecords(){
 
       const card=document.createElement("div"); card.className="rec"; card.dataset.rec=String(rec.id);   // 进度摘要就地刷新时用来找回记录
 
-      const noText=esc(rec.no||"")+((window.ScanLib&&window.ScanLib.planNameOf(rec))?` · ${esc(window.ScanLib.planNameOf(rec))}`:"");
+      /* ★ 2026-12-15：退货记录整卡标红 + 「退货」红章（判定唯一出处 ScanLib.isRetRec） */
+
+      const _isRet=!!(window.ScanLib && window.ScanLib.isRetRec(rec));
+
+      if(_isRet) card.className+=" is-ret";
+
+      const noText=esc(rec.no||"")+((window.ScanLib&&window.ScanLib.planNameOf(rec))?` · ${esc(window.ScanLib.planNameOf(rec))}`:"")+(_isRet?` <span class="ret-tag">退货</span>`:"");
 
       card.innerHTML=`
 
@@ -12098,6 +12142,13 @@ function renderBoard(){
 
   const pfRecs = pbPFilter ? all.filter(function(r){ return (SLB.planNameOf(r) || "") === pbPFilter; }) : all;
 
+  /* ★ 2026-12-15：退货单排到最后（与大屏同一逻辑：发货在前、退货统一沉底） */
+
+  const _isRetRec=function(r){ return !!(SLB && SLB.isRetRec && SLB.isRetRec(r)); };
+
+  const pfRecsSorted = pfRecs.filter(function(r){ return !_isRetRec(r); })
+                          .concat(pfRecs.filter(function(r){ return _isRetRec(r); }));
+
   (function(){   /* 下拉只在选项变化时重建：10 秒自动刷新不打断点选 */
 
     const sel = $("pbPFilter"); if(!sel) return;
@@ -12152,7 +12203,7 @@ function renderBoard(){
 
   let doneAll = 0, totAll = 0, carAll = 0, doneRecs = 0, shownRecs = 0, matched = 0;
 
-  const html = pfRecs.map(function(rec){
+  const html = pfRecsSorted.map(function(rec){
 
     const codeMap = custCodeMap(rec);
 
@@ -12226,13 +12277,16 @@ function renderBoard(){
 
     const dl = dayLabel(rec);
 
-    return '<section class="pbone' + (full ? " full" : "") + '">' +
+    return '<section class="pbone' + (full ? " full" : "") + (_isRetRec(rec) ? " is-ret" : "") + '">' +
 
       '<div class="ph"><div><b>' + SLB.esc(String(rec.no || "（无单号）")) + "</b>" +
 
         (dl ? ' <span class="daytag ' + dl.cls + '">' + dl.txt + "</span>" : "") +
 
         (SLB.planNameOf(rec) ? ' <span class="pl">' + SLB.esc(SLB.planNameOf(rec)) + "</span>" : "") +
+
+        /* ★ 2026-12-15：退货红章（与大屏同一口径） */
+        (_isRetRec(rec) ? ' <span class="ret-tag">退货</span>' : "") +
 
         '<div class="m">发货日期 ' + SLB.esc(SLB.pad(recShipDate(rec))) + " ｜ " + gs.length +
 
