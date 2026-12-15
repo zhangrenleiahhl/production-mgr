@@ -9,6 +9,9 @@ window.CloudSync = (function () {
   let lastErrorText = "";   // 最近一次失败的具体原因（红标悬停可见）
   const pushedKeys = new Set(); // 本会话推过的键（点红标一键重推）
   let pullErr = false;      // ⚠ 共享状态（会被并发拉取覆盖），仅为兼容旧调用方保留；新代码请用 pullResult
+  let lastMergedProg = null;   // ★ 2026-12-15：最近一次「整份进度」护栏合并后的云端真值
+                              //   分片必须用它重建 —— 只读分片的设备本机没有整份真值，
+                              //   拿本机那份写分片会把云端更新的格子盖回旧值（12-14 鑫洲那格就是这么丢的）
 
   function configured() {
     return CFG.url && CFG.key && CFG.url.indexOf("YOUR-PROJECT") < 0 && CFG.key.indexOf("YOUR-ANON") < 0;
@@ -177,12 +180,18 @@ window.CloudSync = (function () {
           try { merged = g(JSON.stringify(value), cloudStr); }   // 签名与 pullAll 的 merge 统一：(本地, 云端) => 合并结果
           catch (e) { merged = null; }
           if (typeof merged !== "string") { setStatus("合并校验未通过，已取消本次上传", "warn"); return false; }
+          /* ★ 2026-12-15：记下「合并后的云端真值」并解析成对象。
+             解析失败就宁可不传 —— 绝不能拿没合并的本机数据去盖云端。 */
+          let mergedObj = null;
+          try { mergedObj = JSON.parse(merged); } catch (e) { mergedObj = null; }
+          if (!mergedObj || typeof mergedObj !== "object") { setStatus("合并结果解析失败，已取消本次上传", "warn"); return false; }
+          if (key === PROG_KEY) lastMergedProg = mergedObj;
           // ★★ 2026-12-09 流量止血：合并结果与云端逐字节一致 → 内容没变，绝不 upsert。
           //   以前每次 upsert 都刷新 updated_at → 30 秒校对误判「云端变了」→ 整份拉+推（≈6MB/轮）
           //   自我循环，一小时烧掉上百 MB。跳过写入后戳稳定，所有端戳命中、不再拉全文。
           // ★ 2026-12-10：用规范化比较替代逐字节——jsonb 会重排 key，逐字节永远不等。
           if (canonStr(merged) === canonStr(cloudStr)) { setStatus("无变化，跳过上传", "ok"); return true; }
-          try { value = JSON.parse(merged); } catch (e) {}
+          value = mergedObj;
         } else {
           let ca = null;
           try { ca = JSON.parse(cloudStr); } catch (e) { ca = null; }
@@ -466,26 +475,52 @@ window.CloudSync = (function () {
         shards[cur][oid][rk] = c;
       });
     });
-    /* 写所有有数据的月份分片（不只当月+上月）：历史分片同步更新、完整保留。 */
-    for (const ym of Object.keys(shards)){
+    /* ★★ 2026-12-15 分片写入加固（根治「点了货好、大屏一直显示没好」）
+       现场取证：12-14 21:03「杭州鑫洲制冷设备有限公司|2026-12-14」整份已是 s=1(货好)，
+       而 12 月分片还停在 s=0(16:42 的旧值) —— 相差 4 小时 20 分且永不自愈。
+       根因五条，全部在这里修掉：
+         ① upsert 的 error 从不检查、异常被 catch(e){} 吞掉 → 分片写失败却当成功；
+         ② 拉云端分片失败时 merged 退化成「只有本机数据」→ 拿本机数据盖掉云端，
+            把别人（和自己）已上传的格子抹掉；
+         ③ push() 只看整份结果就 return true → 手机端显示「已同步✓」、pending 被清、
+            永远不重试，大屏（只读分片）永远看不到；
+         ④ 分片比较用 JSON.stringify 逐字节 —— jsonb 会重排 key，永远不相等 →
+            每次进度推送都重写全部 4 个月分片（≈417KB）→ 戳全变 → 全站重下；
+         ⑤ 分片用「本机那一份」重建 —— 只读分片的设备本机没有整份真值，
+            它写的分片会把云端更新的格子盖回旧值。
+       另外只写读端看得见的月份（当月+上月）：历史分片冻结（整份始终保留全量历史，
+       且 45 天副本已把近期改动复制进当月分片），每次推送省 ≈340KB。 */
+    const failed = [];
+    const targets = Object.keys(shards).filter(function(ym){ return ym === cur || ym === prev; });
+    for (const ym of targets){
       const sk = shardKey(ym), part = shards[ym] || {};
+      let r = null;
+      try{ r = await pullResultRaw(sk); } catch(e){ r = { ok:false, reason:String((e && e.message) || e) }; }
+      if (!r || !r.ok){
+        /* ★② 拉不到云端分片 ⇒ 绝不拿本机数据去盖云端。
+           以前这里 merged=part，等于用本机那一份（可能很旧）覆盖整月分片，
+           把别人已经上传的格子抹掉 —— 12-14 鑫洲那格就是这样丢的。 */
+        failed.push(sk + "(拉取失败:" + ((r && r.reason) || "网络") + ")");
+        continue;
+      }
+      let merged = part;
+      if (r.value && typeof r.value === "object"){
+        merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
+        /* ★④ 规范化比较（jsonb 重排 key，逐字节永远不等 → 每次都重写分片 → 戳全变 → 全站重下） */
+        try{ if (canon(merged) === canon(r.value)) continue; }catch(e){}
+      }
+      const to = netTimeout();
       try{
-        const r = await pullResultRaw(sk);          // 先拉云端该月，绝不覆盖别人的格子
-        let merged = part;
-        if (r.ok && r.value && typeof r.value === "object"){
-          merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
-          /* ★ 省流量（2026-12-09）：内容没变就不 upsert —— 否则每次进度推送都把 4 个月分片的
-             updated_at 全部刷新，所有设备的戳都变 → 人人重下分片。 */
-          try{ if (JSON.stringify(merged) === JSON.stringify(r.value)) continue; }catch(e){}
-        }
-        const to = netTimeout();
-        try{
-          let q = client.from("app_data").upsert({ key: sk, value: merged, updated_at: new Date().toISOString() });
-          try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
-          await to.race(q);
-        } catch (e) {} finally { to.done(); }
-      }catch(e){}
+        let q = client.from("app_data").upsert({ key: sk, value: merged, updated_at: new Date().toISOString() });
+        try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+        const { error } = await to.race(q);
+        /* ★① 分片写失败必须报出来，绝不静默吞掉 —— 否则大屏永远看不到这次改动 */
+        if (error) { failed.push(sk + "(" + (error.message || "写入失败") + ")"); continue; }
+      } catch (e) {
+        failed.push(sk + "(" + String((e && e.message) || e) + ")");
+      } finally { to.done(); }
     }
+    return { ok: failed.length === 0, failed: failed, targets: targets };
   }
 
   async function pullResult(key){
@@ -653,22 +688,22 @@ window.CloudSync = (function () {
     keys.forEach(function(k){
       const list = (k === PROG_KEY) ? recentMonths().map(shardKey) : [k];
       list.forEach(function(x){ if (uniq.indexOf(x) < 0) uniq.push(x); });
+      /* ★ 2026-12-15：进度键额外把「整份」的戳也一起查回来（同一个 in 查询，只多几十字节）。
+         读端据此判断「分片是不是落后于整份」——整份戳明显比分片戳新，说明分片那次写失败了，
+         读端就能拉整份真值自愈。返回的 map[键+"@whole"] 里就是整份的戳。 */
+      if (k === PROG_KEY && uniq.indexOf(PROG_KEY) < 0) uniq.push(PROG_KEY);
     });
     if (!uniq.length) return {};
 
     /* ① 先看共享缓存：全部命中就 0 请求直接返回 */
     const c = stampFromCache(uniq);
     if (c.hitAll){
-      const map = {};
-      keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(c.value) : (c.value[k] !== undefined ? c.value[k] : null); });
-      return map;
+      return stampsMap(keys, c.value);
     }
     /* ①' 部分命中：只补查缺的键，命中过的直接复用（省掉整轮重查） */
     const needKeys = c.hitPart ? c.missing : uniq;
     if (!needKeys.length){
-      const map = {};
-      keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(c.value) : (c.value[k] !== undefined ? c.value[k] : null); });
-      return map;
+      return stampsMap(keys, c.value);
     }
 
     /* ② 同标签并发去重：已有请求在飞就等它，不重复发。
@@ -693,9 +728,7 @@ window.CloudSync = (function () {
         const all = {};
         if (c.hitPart) for (const k in c.value) all[k] = c.value[k];
         for (const k in raw) all[k] = raw[k];
-        const map = {};
-        keys.forEach(function(k){ map[k] = (k === PROG_KEY) ? progStampFrom(all) : (all[k] !== undefined ? all[k] : null); });
-        return map;
+        return stampsMap(keys, all);
       }catch(e){
         const out = {};
         for (const k of keys) { try { out[k] = await pullStamp(k); } catch (e2) { out[k] = null; } }
@@ -705,6 +738,16 @@ window.CloudSync = (function () {
     })();
     stampInflight = { keys: myKeys, promise: promise };
     return promise;
+  }
+
+  /* 统一出图：进度键额外给出「整份」的戳（键名 + "@whole"），供读端判断分片是否落后 */
+  function stampsMap(keys, all){
+    const map = {};
+    keys.forEach(function(k){
+      map[k] = (k === PROG_KEY) ? progStampFrom(all) : (all[k] !== undefined ? all[k] : null);
+      if (k === PROG_KEY) map[k + "@whole"] = (all[PROG_KEY] !== undefined ? all[PROG_KEY] : null);
+    });
+    return map;
   }
 
   /* 从原始分片戳里取进度键的最新戳（与 pullStamp(PROG_KEY) 语义一致） */
@@ -745,15 +788,45 @@ window.CloudSync = (function () {
 
   async function push(key, value){
     if (key !== PROG_KEY) return pushRaw(key, value);
+    lastMergedProg = null;
     const ok = await pushRaw(PROG_KEY, value);       // 整份照写：兼容旧版 + 兜底
     if (!ok) return false;
-    await pushShards(value);                          // 额外写分片（失败不影响整份成功）
+    /* ★⑤ 用「护栏合并后的云端真值」拆分片，而不是本机那一份。
+       本机那份可能比云端旧（只读分片的设备根本拿不到整份真值），
+       拿它写分片会把云端更新的格子盖回旧值 —— 12-14 鑫洲那格永久停在旧值就是这么来的。
+       改用真值后：每次进度推送都会把分片拉回与整份一致（写端自愈）。 */
+    const src = lastMergedProg || value;
+    let sr = null;
+    try { sr = await pushShards(src); } catch(e){ sr = { ok:false, failed:[String((e && e.message) || e)] }; }
+    if (!sr || !sr.ok){
+      /* ★③ 分片没同步上去 ⇒ 绝不能返回 true。
+         返回 true 会让手机端清掉 pending、状态条显示「已同步✓」，而大屏只读分片 →
+         现场表现就是「我明明点了，大屏一个多小时没反应」，而且永远不重试。
+         返回 false → pending 保留 → 下一轮（8 秒）自动重试，状态条如实提示。 */
+      setStatusErr("分片未同步 · 大屏可能滞后", (sr && sr.failed && sr.failed[0]) || "分片上传失败");
+      return false;
+    }
     return true;
+  }
+
+  /* ★ 读端自愈（2026-12-15）：分片一旦落后、而写入端又没人再推，就永远落后。
+     读端（大屏）低频拉一次整份真值 → 合并进本机 → 并把正确的分片写回云端，
+     手机端和另一块屏也就跟着收敛。整份只在判定「分片落后」时才拉，不拖日常流量。 */
+  async function repairShards(){
+    if (!ready) return { ok:false, failed:["offline"], value:null };
+    let r = null;
+    try { r = await pullResultRaw(PROG_KEY); } catch(e){ return { ok:false, failed:[String((e && e.message) || e)], value:null }; }
+    if (!r || !r.ok || !r.value || typeof r.value !== "object"){
+      return { ok:false, failed:[((r && r.reason) || "整份为空")], value:null };
+    }
+    const sr = await pushShards(r.value);
+    return { ok: !!(sr && sr.ok), failed: (sr && sr.failed) || [], value: r.value };
   }
 
   return {
     init, ready: () => ready, configured,
     pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, pushDirect, autoPush, pullAll, bindStatus, setStatus, guard,
+    repairShards,                            // ★ 2026-12-15：拉整份真值并把正确分片写回云端（读端自愈）
     canonStr,                                 // ★ 规范化比较（jsonb 会重排 key，逐字节永远不等）
     slimBaks,                                   // ★ 留底瘦身（自动收敛用）
     lastPullFailed: () => pullErr,      // ⚠ 共享状态，并发拉取会互相覆盖，仅兼容旧代码；新代码用 pullResult
