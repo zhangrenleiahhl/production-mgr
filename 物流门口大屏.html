@@ -17,7 +17,7 @@
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 <script src="cloud-pause.js?v=20261208b"></script>
 
-<script src="scan-lib.js?v=20261215e"></script>
+<script src="scan-lib.js?v=20261215f"></script>
 
 <style>
 
@@ -859,6 +859,10 @@
   .bzoff{color:var(--amber);font-weight:700;}
 
   tr.done .bzoff{color:#94a3b8;font-weight:600;}
+
+  /* ★ 2026-12-15 用户要求「退货不用确认质保书」：退货行的品一质保书列显示灰色「不适用」，
+     不用琥珀色「未确认」—— 否则现场看着像还有活没干，白跑一趟。 */
+  .bzna{color:#94a3b8;font-weight:600;}
 
   /* 时间两列（工序更新 7 / 车辆更新 8，2026-09-24 换位后）绝不换行也绝不被切：
 
@@ -2023,7 +2027,9 @@ function rowHtml(r, i){
 
     '<td>' + (r.cx ? '<span class="carx">取消</span>' : '<span class="car ' + (r.car ? "on" : "off") + '">' + (r.car ? "✓ 已到" : "未到") + "</span>") + "</td>" +
 
-    '<td>' + (r.cx ? '<s>已取消</s>' : (r.bz ? '<span class="bzon">已备好</span>' : '<span class="bzoff">未确认</span>')) + "</td>" +
+    '<td>' + (r.cx ? '<s>已取消</s>'
+      : (SL.bzState && SL.bzState(r) === "na" ? '<span class="bzna">不适用</span>'
+        : (r.bz ? '<span class="bzon">已备好</span>' : '<span class="bzoff">未确认</span>'))) + "</td>" +
 
     '<td><span class="tm">' + (stepWhen ? "工序 " + esc(stepWhen) + byTxt : '<s>还没动</s>') + "</span></td>" +
 
@@ -3297,7 +3303,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261215c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261215f";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
