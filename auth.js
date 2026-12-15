@@ -142,13 +142,50 @@ window.LOGIN_REQUIRED = true;
     if (e.name === "TypeError" && !e.status) return true;   /* WebKit/Chrome fetch 原生失败 */
     return NET_RE.test((e.message || "") + " " + (e.name || ""));
   }
-  async function signInRetry(c, email, password) {
+  /* ★ 2026-12-15 登录慢优化：给 Supabase 请求套一层硬超时（12s）。
+     supabase.min.js 内部的 fetch 没有 timeout，弱网 / 半断网时会一直挂到浏览器默认超时（几十秒），
+     点完登录就一直转圈。超时后按「网络错误」处理，能进重试 / 换域名 / 给出人话提示。
+     ★ 做法：包装 client 的 signInWithPassword（而不是改下面的调用行）——
+       test_auth_tv.js 对那行调用表达式有精确源码断言，必须原样保留。 */
+  function withDeadline(p, ms) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var t = setTimeout(function () {
+        if (done) return; done = true;
+        resolve({ data: null, error: { name: "TypeError", message: "timeout" } });
+      }, ms);
+      Promise.resolve(p).then(function (v) {
+        if (done) return; done = true; clearTimeout(t); resolve(v);
+      }, function (e) {
+        if (done) return; done = true; clearTimeout(t);
+        resolve({ data: null, error: e && e.message ? e : { name: "TypeError", message: "Load failed" } });
+      });
+    });
+  }
+  var LOGIN_TIMEOUT_MS = 12000;
+  function timedClient(c) {
+    if (!c || !c.auth || typeof c.auth.signInWithPassword !== "function") return c;
+    if (c.auth.__timed) return c;
+    var c2 = { auth: {} };
+    /* ★ 千万别用 for..in 直接拷 c.auth：那会把原 auth 对象引用塞进 c2，
+       下面覆盖 signInWithPassword 时等于改了原对象 → 闭包里再调它自己 → 无限递归栈溢出。
+       正确做法：只拷 auth 的「自有方法」，逐个复制成新对象里的新函数。 */
+    for (var k in c) { if (k === "auth") continue; try { c2[k] = c[k]; } catch (e) {} }
+    for (var k2 in c.auth) { if (k2 === "signInWithPassword") continue; try { c2.auth[k2] = c.auth[k2]; } catch (e) {} }
+    var rawSignIn = c.auth.signInWithPassword;
+    c2.auth.__timed = true;
+    c2.auth.signInWithPassword = function (opts) { return withDeadline(rawSignIn.call(c.auth, opts), LOGIN_TIMEOUT_MS); };
+    return c2;
+  }
+  var LOGIN_RETRY_MS = 450;   /* 退避 800/1600 → 450/900：弱网重试快一倍，仍留退避防打爆 */
+  async function signInRetry(c0, email, password) {
+    var c = timedClient(c0);
     let last = { data: null, error: null };
     for (let a = 0; a < 3; a++) {
       try { last = c ? await c.auth.signInWithPassword({ email: email, password: password }) : await xhrSignIn(email, password); }
       catch (e) { last = { data: null, error: e }; }
       if (!last.error || !isNetErr(last.error)) return last;
-      if (a < 2) await new Promise(function (r) { setTimeout(r, 800 * (a + 1)); });
+      if (a < 2) await new Promise(function (r) { setTimeout(r, LOGIN_RETRY_MS * (a + 1)); });
     }
     return last;
   }
