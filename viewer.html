@@ -20,7 +20,7 @@
 
 <script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
 
-<script src="scan-lib.js?v=20261214d&h=83296015"></script>
+<script src="scan-lib.js?v=20261215e&h=bc0762ae"></script>
 
 <!-- ★ 全局错误可见化（2026-10-29）：出错时直接把原因显示在页面上，别让用户对着空白页猜。 -->
 <script>
@@ -832,7 +832,7 @@ function init(){
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
   window.addEventListener("focus", () => { if (!document.hidden) load(false); });   // 窗口重新获得焦点也立刻刷新（2026-10-15）
-  var VIEWER_VER = "20261215b";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
+  var VIEWER_VER = "20261215e";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
   if (SL.verWatch) SL.verWatch({ field: "viewer", pageVer: VIEWER_VER });   // 线上版本自检：版本变了自动重载（2026-12-10 起按 viewer 字段）
 
   $("refresh").onclick = () => load(true);
@@ -1179,6 +1179,18 @@ function render(){
   const buckets = { past:[], today:[], tomorrow:[], future:[], other:[] };
 
   RECORDS.forEach(rec => buckets[classify(recShipDate(rec))].push(rec));
+
+  /* ★ 2026-12-15：退货（发布人=张敬明）在每个分组里都排到最后 —— 与大屏同一逻辑 */
+
+  Object.keys(buckets).forEach(k => {
+
+    const arr = buckets[k];
+
+    const isRet = r => !!(SL && SL.isRetRec && SL.isRetRec(r));
+
+    buckets[k] = arr.filter(r => !isRet(r)).concat(arr.filter(isRet));
+
+  });
 
   groups.forEach(g => {
 
