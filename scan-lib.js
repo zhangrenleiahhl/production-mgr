@@ -244,6 +244,54 @@ window.ScanLib = (function () {
     var poisoned = total > 0 && bad >= 3 && bad >= Math.ceil(total * 0.2);
     return { data: (poisoned ? cloud : out), poisoned: poisoned };
   }
+
+  /* ==========================================================================
+     「后做的动作一定赢」复查（2026-12-16 现场事故修复）
+     --------------------------------------------------------------------------
+     现象：同一批 41 单，门口大屏显示 8 单已完成、内部大屏却还是「货好」—— 两屏对不上。
+     原因：合并规则是「rv 大者赢」，而 rv 是每台设备按**自己本机那一格**累加的：
+       · 某台设备本机缓存落后（rv 小）时，它的真实新动作会被云端的高 rv **静默吞掉**
+         —— 设备照样显示「已同步 ✓」，但云端根本没收到这个动作；
+       · 云端格子一旦丢失，各设备只能重建 rv=1 的新格子，
+         于是「后点的货好」反而盖掉了「先到的车」。
+     这里补一条按**动作时间 u** 的规则：
+       本机这一格的动作时间比云端新（u 大）⇒ 用「云端 rv + 1」重写它 ——
+       后做的动作一定赢；陈旧本机（u 老）永远盖不掉云端的新状态。
+     入参 cloud/local 都是 { rk: { ck: cell } } 形态。
+     返回 { cells: 要改写的格子（只含本机更新的）, count: 改写了几格 }。
+     ========================================================================== */
+  function reassertProg(cloud, local){
+    var cells = {}, count = 0, rk, ck, k;
+    for (rk in (local || {})){
+      if (!Object.prototype.hasOwnProperty.call(local, rk)) continue;
+      var L = local[rk] || {}, C = cloud[rk] || {};
+      for (ck in L){
+        if (!Object.prototype.hasOwnProperty.call(L, ck)) continue;
+        var lc = L[ck] || {};
+        var lu = Number(lc.u) || 0;
+        if (!lu) continue;                       // 没有动作时间 ⇒ 证明不了本机更新
+        var cc = C[ck] || null;
+        var cu = Number((cc && cc.u) || 0);
+        if (lu <= cu) continue;                  // 云端更新（或一样新）⇒ 本机不抢
+        var lr = Number(lc.rv) || 0, cr = Number((cc && cc.rv) || 0);
+        var ls = Number(lc.s) || 0, cs = Number((cc && cc.s) || 0);
+        var lcar = Number(lc.car) || 0, ccar = Number((cc && cc.car) || 0);
+        /* 本机 rv 已经比云端大 ⇒ 合并本来就采用本机这一格（含「撤回」）→ 无需再断言；
+           本机 rv 落后 ⇒ 本机没看到云端更新的那几步 → 只有「往前推」才允许抢，
+           绝不许把云端更好的状态拉回去（否则一次补传就变成一次倒退）。 */
+        if (lr > cr) continue;
+        if (ls < cs || lcar < ccar) continue;
+        var c2 = {};
+        for (k in lc) c2[k] = lc[k];
+        c2.rv = cr + 1;                          // 后写胜出：抬到云端 rv+1 压过去
+        cells[rk] = cells[rk] || {};
+        cells[rk][ck] = c2;
+        count++;
+      }
+    }
+    return { cells: cells, count: count };
+  }
+
   function parseObj(s){
     try { var v = JSON.parse(s || "{}"); return (v && typeof v === "object" && !Array.isArray(v)) ? v : {}; } catch (e){ return {}; }
   }
@@ -1961,7 +2009,7 @@ window.ScanLib = (function () {
     pad: pad, raw: raw, esc: esc, escAttr: escAttr, fmtHM: fmtHM,
     recKeyOf: recKeyOf, custKeyOf: custKeyOf, recShipDate: recShipDate,
     scanUrl: scanUrl, pageUrl: pageUrl,
-    mergeCell: mergeCell, mergeProg: mergeProg, mergeProgSafe: mergeProgSafe, parseObj: parseObj, guardFn: guardFn,
+    mergeCell: mergeCell, mergeProg: mergeProg, mergeProgSafe: mergeProgSafe, reassertProg: reassertProg, parseObj: parseObj, guardFn: guardFn,
     cellAt: cellAt, applyStep: applyStep, applyCar: applyCar, applyUndo: applyUndo,
     applyCarCancel: applyCarCancel, applyCarUncancel: applyCarUncancel,
     applyReady: applyReady, applyReadyAt: applyReadyAt, applyReadyAuto: applyReadyAuto,
