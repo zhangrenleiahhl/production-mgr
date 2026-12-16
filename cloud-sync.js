@@ -370,6 +370,22 @@ window.CloudSync = (function () {
     /* ★ 性能（2026-10-19）：多个键并行拉取（原来是 for 里一路 await，4 个键白等 3 个往返）。
        每个键的合并/防覆盖/备份逻辑与原来完全一致，只是同时发起、各自落地。 */
     await Promise.all(keys.map(async (k) => {
+      /* ★★★ 2026-12-16「一天 200MB」第三刀：页面每次打开/重载都会 pullAll 把
+         计划(~984KB)+归档(~2.7MB)+物料库(~724KB)整份重下，即使云端戳根本没变。
+         这里先花 ~1KB 查戳；本机有缓存且戳一致 ⇒ 整份正文 0 请求。
+         force=true（数据急救/手动刷新）时照旧全量拉，不受影响。 */
+      let cloudStamp = null, skipUnchanged = false;
+      if (!force && k !== PROG_KEY){
+        try {
+          const local0 = localStorage.getItem(k);
+          const known0 = localStorage.getItem(k + "__stamp");
+          if (local0 && local0 !== "null" && known0){
+            cloudStamp = await pullStamp(k);
+            if (cloudStamp && cloudStamp === known0) skipUnchanged = true;
+          }
+        } catch (e) {}
+      }
+      if (skipUnchanged) return;
       const r0 = await pullResult(k);                          // ★ 用"自带结果"的拉取，避免并发拉取把失败状态洗掉
       if (!r0.ok) { failed.push(k); return; }                  // 这次真的没拉到 → 算失败（绝不据此覆盖本机）
       const v = r0.value;
@@ -403,6 +419,8 @@ window.CloudSync = (function () {
         writeBak(k, local, incoming);                      // ★ 覆盖前留底：只留「会被覆盖掉的那几条」
       }
       try { localStorage.setItem(k, incoming); } catch (e) {}
+      /* 记住这次拉取时看到的云端戳；下次戳相同就整段跳过（0 请求） */
+      try { if (cloudStamp) localStorage.setItem(k + "__stamp", cloudStamp); } catch (e) {}
     }));
     if (keptLocal) setStatus("云端数据偏少，已保留本地", "warn");
     if (after) after();
@@ -638,7 +656,7 @@ window.CloudSync = (function () {
      预期：同机多开标签的请求数降到 1/N，实时性不变（TTL 只有 10 秒，
      远小于各页 20–60 秒的轮询周期，不会拖慢数据刷新）。 */
   const STAMP_CACHE_KEY = "cloud_stamp_cache_v1";
-  const STAMP_TTL_MS = 10000;          // 10 秒：远小于各页轮询周期，不影响实时性
+  const STAMP_TTL_MS = 30000;          // ★ 2026-12-16：10s→30s。多标签共享同一份戳，8s/3s 页面不再每 10s 各查一遍；仍不慢于 30s 轮询页面的节奏
   let stampInflight = null;            // 同标签并发去重：{keys:"a|b", promise:Promise}
   let stampCacheMem = {};              // 本标签内存缓存（避免每次都读 localStorage）
 
@@ -865,8 +883,9 @@ window.CloudSync = (function () {
          且判定用的戳查询与上面的分片拉取**合并成一次 in 查询**（正文几百字节），
          不额外增加请求数、不延长弱网超时。 */
     let truth = null;                 // 云端整份真值（仅在需要自愈时才拉）
+    let stamps = null;                // ★ 2026-12-16：提到外层，整份保鲜判定复用，不再为判断而多拉 505KB
     try {
-      const stamps = await withNetDeadline(() => pullStamps([PROG_KEY]), 4000);
+      stamps = await withNetDeadline(() => pullStamps([PROG_KEY]), 4000);
       const sw = stamps && stamps[PROG_KEY + "@whole"];
       const ss = stamps && stamps[PROG_KEY];
       if (sw && ss){
@@ -926,7 +945,19 @@ window.CloudSync = (function () {
        效果：连续操作时**一次都不付**这 1.1MB；只有「整份落后」时才付。 */
     let wholeDone = false;
     let needWhole = !!forceWhole;
-    if (!needWhole){
+    /* ★★★ 2026-12-16「一天 200MB」第二刀：原实现每次点货好都无条件拉整份 505KB，
+       只为判断「整份是不是缺了本机刚写的格子」。但整份戳/分片戳已在上面同一次查询里拿到，
+       且整份每 30 分钟保鲜一次 —— 没落后、又刚保鲜过 ⇒ 整个判断跳过（0 请求）。
+       只有「整份落后于分片」或「距上次补写 ≥30 分钟」才付这 505KB。 */
+    let wholeSkip = false;
+    if (!needWhole && progWholeAt && (Date.now() - progWholeAt) < PROG_WHOLE_TTL && stamps){
+      try{
+        const sw0 = stamps[PROG_KEY + "@whole"], ss0 = stamps[PROG_KEY];
+        const tw0 = Date.parse(sw0), ts0 = Date.parse(ss0);
+        if (!isNaN(tw0) && !isNaN(ts0) && tw0 >= ts0) wholeSkip = true;
+      }catch(e){}
+    }
+    if (!needWhole && !wholeSkip){
       try{
         const wr = await pullResultRaw(PROG_KEY);
         const wv = (wr && wr.ok && wr.value && typeof wr.value === "object") ? wr.value : null;
@@ -988,8 +1019,14 @@ window.CloudSync = (function () {
   /* ★ 页面加载后的一次后台整份补写（30 分钟后每 30 分钟一次）。
      目的：让整份始终保持在 30 分钟内的新鲜度 —— 新设备兜底不会拿到很旧的整份，
      同时把整份的开销从「每次点击 1.1MB」摊薄到「30 分钟 1.1MB」。 */
+  const WHOLE_LAST_KEY = "shipping_whole_refresh_at_v1";   // ★ 2026-12-16：跨刷新记住整份保鲜时间
   async function refreshWholeProg(){
     if (!ready) return false;
+    /* ★ 页面反复打开/自动重载时，30 分钟内只保鲜一次 —— 以前每次加载都可能白拉 505KB 整份 */
+    try {
+      const last = Number(localStorage.getItem(WHOLE_LAST_KEY) || 0) || 0;
+      if (Date.now() - last < PROG_WHOLE_TTL) return false;
+    }catch(e){}
     let v = null;
     try { v = JSON.parse(localStorage.getItem(PROG_KEY) || "null"); } catch(e){ v = null; }
     if (!v || typeof v !== "object" || !Object.keys(v).length) return false;
@@ -1001,10 +1038,10 @@ window.CloudSync = (function () {
       const stamps = await withNetDeadline(() => pullStamps([PROG_KEY]), 4000);
       const sw = stamps && stamps[PROG_KEY + "@whole"];
       const ss = stamps && stamps[PROG_KEY];
-      if (sw && ss){
-        const tw = Date.parse(sw), ts = Date.parse(ss);
-        if (!isNaN(tw) && !isNaN(ts) && tw >= ts) return false;   // 整份不比分片旧 → 无需补
-      }
+      /* ★ 没拿到整份戳就绝不盲拉 505KB（之前戳查询缺整份键时会误判成「落后」） */
+      if (!sw || !ss) return false;
+      const tw = Date.parse(sw), ts = Date.parse(ss);
+      if (!isNaN(tw) && !isNaN(ts) && tw >= ts) return false;   // 整份不比分片旧 → 无需补
     } catch(e){}
     progWholeAt = Date.now();
     try {
@@ -1017,6 +1054,7 @@ window.CloudSync = (function () {
         const { error } = await to.race(q);
         if (error) return false;
       } finally { to.done(); }
+      try { localStorage.setItem(WHOLE_LAST_KEY, String(Date.now())); }catch(e){}
       return true;
     } catch(e){ return false; }
   }
