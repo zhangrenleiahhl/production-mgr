@@ -14,7 +14,7 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261215d&h=5d6ce8e1"></script>
+<script src="cloud-sync.js?v=20261216a&h=bb256768"></script>
 <script src="cloud-pause.js?v=20261208b"></script>
 
 <script src="scan-lib.js?v=20261215f"></script>
@@ -1169,7 +1169,7 @@ const $ = (id) => document.getElementById(id);
 
 const esc = SL.esc, raw = SL.raw;
 
-const POLL_MS = 3000;    // 2026-11-05：2s->3s（用户要求刷新频率改为 3 秒；戳没变只查戳，不费流量；加 pullingProg 重叠守卫防堆叠）
+const POLL_MS = 30000;   // ★ 2026-12-16：3s→30s（9 日只改了内部大屏，门口屏一直漏改；3s 轮询是全站请求量大头）。戳没变不下载全文，实时性由「货好即时推送 + 焦点/可见立刻刷新」兜住
 
 /* 夜间 23:00–次日 7:00 停刷省流量（2026-11-02 建立，2026-12-08 按用户要求调整时段）：
    该时段完全不轮询云端，屏幕保持进入夜间前最后状态；白天（7:00–22:59）仍每 3 秒刷新。
@@ -1181,7 +1181,7 @@ function nightPaused(){
 }
 
 let pollN = 0;           // 轮询计数：定期强制全文拉一次进度（防「戳没变」误判把旧数据锁死）
-let lastForceProg = 0;
+let lastForceProg = Date.now();   // ★ 2026-12-16：首屏不再强制全文拉一次（戳查询已能判新旧），省 ~300KB/次打开
 let lastProgRepairStamp = "";   // ★ 2026-12-15：读端自愈用（记下已查过的整份戳，同一个戳只查一次）
 let progRepairBusy = false;      // ★ 自愈任务别并发   // 2026-12-08：自愈强制全量 30分钟→1小时（3s轮询每天白拉96次×494KB≈47MB/台，省一半流量）
 let pullingProg = false;  // 2026-11-03：0.5s 高频轮询的重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
@@ -3303,7 +3303,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261215f";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261216a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
