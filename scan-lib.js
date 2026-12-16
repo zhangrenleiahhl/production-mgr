@@ -811,14 +811,32 @@ window.ScanLib = (function () {
             var m = /scan-lib\.js\?v=([0-9a-zA-Z_-]+)/.exec(els[i].getAttribute("src") || "");
             if (m){ cur = m[1]; break; }
           }
-          if (!cur || !j || !j.sl) return;
+          /* ★★ 2026-12-16「其他电脑无法刷新」根治 -------------------------------
+             旧逻辑只看 scan-lib?v= 和本页 APP_VER。本轮省流只改了 cloud-sync.js，
+             所有页面的 scan-lib 版本与 APP_VER 都没动 → 判定「一致」→ 永不重载，
+             那些电脑就一直跑着引用旧 cloud-sync 的旧 HTML。
+             现在把 cloud-sync.js?v= 也列为版本信号：ver.json.cs 一变就重载。 */
+          var curCs = "";
+          var elsCs = document.querySelectorAll('script[src*="cloud-sync.js"]');
+          for (var ic = 0; ic < elsCs.length; ic++){
+            var mc = /cloud-sync\.js\?v=([0-9a-zA-Z_-]+)/.exec(elsCs[ic].getAttribute("src") || "");
+            if (mc){ curCs = mc[1]; break; }
+          }
+          if ((!cur && !curCs) || !j) return;
           var stale = (j.sl && cur && j.sl !== cur) ||
+                      (j.cs && curCs && j.cs !== curCs) ||
                       (opt.field && opt.pageVer && j[opt.field] && j[opt.field] !== opt.pageVer);
           if (stale){
             last = now;
             hist.push(now);
             try{ sessionStorage.setItem("_verwatch_hist", JSON.stringify(hist)); }catch(e){}
-            location.reload();
+            /* ★ 破 CDN 缓存：线上 HTML 是 Cache-Control max-age=600，普通 reload
+               可能拿回旧 HTML（旧引用）→ 再判 stale → 又重载，但预算 60 分钟只有 2 次。
+               带一个时间戳 query，强制 CDN 回源拿新 HTML，一次到位。 */
+            try{
+              var u = location.href.replace(/([?&])_vr=\d+/, "").replace(/[?&]$/, "");
+              location.href = u + (u.indexOf("?") >= 0 ? "&" : "?") + "_vr=" + now;
+            }catch(e){ location.reload(); }
           }
         }catch(e){}
       }, 300000);
