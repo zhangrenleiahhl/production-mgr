@@ -537,6 +537,8 @@ window.CloudSync = (function () {
       if (r.value && typeof r.value === "object"){
         pulled = true;
         merged = (window.ScanLib && ScanLib.mergeProg) ? ScanLib.mergeProg(r.value, part) : mergeProgShards(r.value, part);
+        /* ★ 2026-12-16：同样复查「本机动作更新却被云端 rv 压过」的格子 → 后写胜出 */
+        merged = applyReassert(merged, r.value, part).data;
         /* ★④ 规范化比较（jsonb 重排 key，逐字节永远不等 → 每次都重写分片 → 戳全变 → 全站重下） */
         try{ if (canon(merged) === canon(r.value)) continue; }catch(e){}
       }
@@ -853,6 +855,31 @@ window.CloudSync = (function () {
        绝不会拿本机旧数据盖掉云端 —— 12-14 鑫洲那格就是这么丢的。 */
   let progWholeAt = 0;
   const PROG_WHOLE_TTL = 30 * 60 * 1000;      // 整份低频补写周期
+  /* ★★★ 2026-12-16「后写胜出」复查（现场事故修复）
+     --------------------------------------------------------------------------
+     合并规则是「rv 大者赢」，而 rv 是每台设备按**自己本机那一格**累加的：
+       · 本机缓存落后（rv 小）时，它的真实新动作会被云端的高 rv **静默吞掉**
+         —— 设备照样显示「已同步 ✓」，云端却根本没收到（现场：门口大屏 8 单已完成，
+         内部大屏还是「货好」，两屏对不上）；
+       · 云端格子一旦丢失，各设备只能重建 rv=1 的新格子，
+         「后点的货好」反而盖掉了「先到的车」。
+     这里在合并之后按**动作时间 u** 复查一遍：本机这一格的动作时间比云端新
+     ⇒ 用「云端 rv + 1」重写它。后做的动作一定赢；陈旧本机永远盖不掉云端新状态。 */
+  function applyReassert(merged, cloudView, local){
+    try{
+      const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
+      if (!SL || !SL.reassertProg) return { data: merged, count: 0 };
+      const ra = SL.reassertProg(cloudView || {}, local || {});
+      if (!ra || !ra.count || !ra.cells) return { data: merged, count: 0 };
+      const out = merged || {};
+      Object.keys(ra.cells).forEach(function(rk){
+        out[rk] = out[rk] || {};
+        Object.keys(ra.cells[rk]).forEach(function(ck){ out[rk][ck] = ra.cells[rk][ck]; });
+      });
+      return { data: out, count: ra.count };
+    }catch(e){ return { data: merged, count: 0 }; }
+  }
+
   async function pushProgLight(value, forceWhole){
     const months = recentMonths(), cur = months[0], prev = months[1];
     /* ★★ 写端自愈（保留 12-14 事故的修复能力）：
@@ -904,6 +931,7 @@ window.CloudSync = (function () {
     const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
     const localShards = splitProgByMonth(value || {});
     const truthShards = truth ? splitProgByMonth(truth) : null;
+    let reassertCount = 0;
     for (const ym of [cur, prev]){
       const local = localShards[ym] || {};
       const cloudPart = cloud[ym] || {};
@@ -915,6 +943,16 @@ window.CloudSync = (function () {
       if (Object.keys(truthPart).length){
         merged = (SL && SL.mergeProg) ? SL.mergeProg(truthPart, merged) : mergeProgShards(truthPart, merged);
       }
+      /* ★ 2026-12-16：合并完再复查一次「本机动作更新、却被云端 rv 压过」的格子
+         → 用云端 rv+1 重写（后写胜出）。否则本机这次改动会被静默吞掉。 */
+      let cloudView = cloudPart;
+      if (Object.keys(truthPart).length){
+        cloudView = (Object.keys(cloudPart).length)
+          ? ((SL && SL.mergeProg) ? SL.mergeProg(truthPart, cloudPart) : mergeProgShards(truthPart, cloudPart))
+          : truthPart;
+      }
+      const ra = applyReassert(merged, cloudView, local);
+      merged = ra.data; reassertCount += ra.count;
       mergedAll[ym] = merged;
     }
     /* ③ 只写读窗口分片；内容没变就跳过（戳不乱变 → 全站不被迫重下） */
@@ -1013,7 +1051,7 @@ window.CloudSync = (function () {
         }
       } catch(e){}
     }
-    return { ok: failed.length === 0, failed: failed, pulled: pulled, wrote: wrote, whole: wholeDone };
+    return { ok: failed.length === 0, failed: failed, pulled: pulled, wrote: wrote, whole: wholeDone, reassert: reassertCount };
   }
 
   /* ★ 页面加载后的一次后台整份补写（30 分钟后每 30 分钟一次）。
@@ -1067,8 +1105,12 @@ window.CloudSync = (function () {
     if (!cloudWhole) return null;
     const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
     try {
-      if (SL && SL.mergeProg) return SL.mergeProg(cloudWhole, value);
-      return mergeProgShards(cloudWhole, value);
+      let merged = (SL && SL.mergeProg) ? SL.mergeProg(cloudWhole, value) : mergeProgShards(cloudWhole, value);
+      /* ★ 2026-12-16：整份同样要复查「本机动作更新却被云端 rv 压过」的格子。
+         否则整份落后于分片，大屏的读端自愈（repairShards）会把整份真值写回分片，
+         刚补传上去的状态又被顶掉 —— 两屏又对不上。 */
+      merged = applyReassert(merged, cloudWhole, value).data;
+      return merged;
     } catch(e){ return null; }
   }
 
@@ -1118,11 +1160,77 @@ window.CloudSync = (function () {
     return { ok: !!(sr && sr.ok), failed: (sr && sr.failed) || [], value: r.value };
   }
 
+  /* ★★ 2026-12-16「补传本机进度」：把本机缓存里「云端还没有的更新」重新推回云端。
+     现场事故：门口那台电脑本机缓存比云端新（那 8 单「已完成」从未真正进云端）——
+     大屏读云端就显示旧状态、读本机就显示新状态 ⇒ 两屏对不上。
+     这里只补「本机动作时间(u)比云端新」的格子，并用 rv=云端rv+1 写回（后写必胜）。
+     cloudView 可传调用方刚拉到的云端进度（省一次拉取）；不给就自己拉分片+整份。
+     ★ 只写「读窗口」两个月（当月+上月），历史分片不动 —— 与分片写入口径一致。 */
+  async function reassertLocalProg(cloudView){
+    if (!ready) return { ok:false, count:0, reason:"云端未配置" };
+    const SL = (window.ScanLib || (typeof ScanLib !== "undefined" ? ScanLib : null));
+    if (!SL || !SL.reassertProg) return { ok:false, count:0, reason:"引擎版本过旧，请刷新页面" };
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(PROG_KEY) || "{}"); } catch(e){}
+    if (!local || !Object.keys(local).length) return { ok:false, count:0, reason:"本机没有进度缓存" };
+    const months = recentMonths();
+    let view = cloudView;
+    if (!view || typeof view !== "object" || !Object.keys(view).length){
+      view = {};
+      for (const ym of months){
+        try{ const r = await pullResultRaw(shardKey(ym)); if (r && r.ok && r.value && typeof r.value === "object") view = mergeProgShards(view, r.value); }catch(e){}
+      }
+      try{ const r = await pullResultRaw(PROG_KEY); if (r && r.ok && r.value && typeof r.value === "object") view = mergeProgShards(view, r.value); }catch(e){}
+    }
+    const localSh = splitProgByMonth(local);
+    const cloudSh = splitProgByMonth(view);
+    let count = 0, failed = [];
+    for (const ym of months){
+      const localPart = localSh[ym] || {};
+      const cloudPart = cloudSh[ym] || {};
+      if (!Object.keys(localPart).length) continue;
+      /* 合并：云端已有的格子一个都不能少；本机更新的格子按 rv 规则竞争 */
+      let merged = Object.keys(cloudPart).length ? SL.mergeProg(cloudPart, localPart) : localPart;
+      /* 后写胜出复查：本机动作更新、但 rv 被云端压过 ⇒ 抬 rv 抢回来 */
+      const ra = SL.reassertProg(cloudPart, localPart);
+      if (ra && ra.count){
+        Object.keys(ra.cells).forEach(function(rk){
+          merged[rk] = merged[rk] || {};
+          Object.keys(ra.cells[rk]).forEach(function(ck){ merged[rk][ck] = ra.cells[rk][ck]; });
+        });
+      }
+      /* 内容与云端一模一样 ⇒ 不写（零流量）；有差异才写 —— 这也覆盖了
+         「云端根本没有这一格」的情况（合并不是跳过，是新建）。 */
+      try{ if (canon(merged) === canon(cloudPart)) continue; }catch(e){}
+      let diff = 0;
+      Object.keys(merged || {}).forEach(function(rk){
+        const mc = merged[rk] || {}, cc2 = cloudPart[rk] || {};
+        Object.keys(mc).forEach(function(ck){
+          const a = mc[ck] || {}, b = cc2[ck] || null;
+          if (!b || (Number(a.rv) || 0) !== (Number(b.rv) || 0) ||
+              (a.s || 0) !== (b.s || 0) || (a.car || 0) !== (b.car || 0)) diff++;
+        });
+      });
+      const sk = shardKey(ym);
+      const to = netTimeout();
+      try{
+        let q = client.from("app_data").upsert({ key: sk, value: merged, updated_at: new Date().toISOString() });
+        try { if (to.signal && q && typeof q.abortSignal === "function") q = q.abortSignal(to.signal); } catch (e) {}
+        const { error } = await to.race(q);
+        if (error) { failed.push(sk + "(" + (error.message || "写入失败") + ")"); continue; }
+        count += diff;
+      } catch(e){ failed.push(sk + "(" + String((e && e.message) || e) + ")"); }
+      finally { to.done(); }
+    }
+    return { ok: failed.length === 0, count: count, failed: failed };
+  }
+
   return {
     init, ready: () => ready, configured,
     refreshWholeProg: refreshWholeProg,
     pull, pullResult, pullStamp, pullStampFresh, pullStamps, push, pushDirect, autoPush, pullAll, bindStatus, setStatus, guard,
     repairShards,                            // ★ 2026-12-15：拉整份真值并把正确分片写回云端（读端自愈）
+    reassertLocalProg,                       // ★ 2026-12-16：把本机更新的进度补传回云端（后写胜出）
     canonStr,                                 // ★ 规范化比较（jsonb 会重排 key，逐字节永远不等）
     slimBaks,                                   // ★ 留底瘦身（自动收敛用）
     lastPullFailed: () => pullErr,      // ⚠ 共享状态，并发拉取会互相覆盖，仅兼容旧代码；新代码用 pullResult
