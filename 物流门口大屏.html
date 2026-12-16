@@ -14,10 +14,10 @@
 
 <script src="cloud-config.js?v=20260920a"></script>
 
-<script src="cloud-sync.js?v=20261216a&h=bb256768"></script>
+<script src="cloud-sync.js?v=20261216b&h=14b33edf"></script>
 <script src="cloud-pause.js?v=20261208b"></script>
 
-<script src="scan-lib.js?v=20261216b"></script>
+<script src="scan-lib.js?v=20261216c"></script>
 
 <style>
 
@@ -1187,6 +1187,8 @@ let progRepairBusy = false;      // ★ 自愈任务别并发   // 2026-12-08：
 let pullingProg = false;  // 2026-11-03：0.5s 高频轮询的重叠守卫（上一轮没回就跳过本轮），避免并发戳查询/重复渲染
 
 let progHeal = false;    // 本轮是否发生过「进度缓存中毒自愈」（顶栏提示用）
+let progStale = false;   // ★ 2026-12-16：本轮进度是本机缓存兜底（云端没连上，顶栏必须说实话）
+let progReasserted = 0;  // ★ 2026-12-16：本轮补传到云端的格子数（顶栏提示用）
 /* ★ 云端进度数据的最后更新时间（2026-11-30 可观测性）
    以前大屏只显示"本地拉取时间"，看不出云端到底有没有新数据。
    出问题时无法区分「云端确实没收到」和「大屏自己坏了」——
@@ -1488,6 +1490,23 @@ pollN++;
       /* ★ 省流量（2026-12-10）：stale=1 是本机缓存兜底，不是云端最新 —— 不写戳 */
       if (newProgStamp && !rp.stale){ try { localStorage.setItem("shipping_progress_stamp_v1", newProgStamp); } catch(e){} }
 
+      /* ★★★ 2026-12-16「后写胜出」自动补传（现场事故修复）
+         现象：门口大屏显示 8 单已完成、内部大屏还显示货好 —— 同一批单两屏对不上。
+         原因：那批「车已到/已完成」从未真正进云端（合并按 rv 大者赢，本机 rv 落后时
+               真实新动作被静默吞掉），于是两台屏各看各的：一个看云端、一个看本机缓存。
+         现在：每轮拉完云端，就把「本机动作时间比云端新」的格子用 rv=云端rv+1 写回云端
+               —— 后做的动作一定赢，写完两屏立刻收敛（补传数量在顶栏提示）。 */
+      if (rp.stale){
+        progStale = true;                         // 云端没连上，这一屏是本机缓存
+      } else {
+        try { localStorage.setItem(SL.KEY_PROG, JSON.stringify(PROG)); } catch(e){}   // 先落盘，补传才有本机真值
+        if (window.CloudSync && CloudSync.reassertLocalProg){
+          try {
+            const rr = await withTimeout(CloudSync.reassertLocalProg(rp.value), 20000);
+            if (rr && rr.count) progReasserted = rr.count;
+          } catch(e){}
+        }
+      }
     }
 
     /* ★ 2026-12-15：分片落后时后台自愈（拉整份真值 + 把分片写回），不 await、不拖慢刷新 */
@@ -1550,6 +1569,10 @@ pollN++;
   else if (degraded){ setSync("网络波动 " + t, "warn"); sw.title = "网络有波动，正在显示上一次拉到的数据"; }
 
 else if (progHeal){ progHeal = false; setSync("已按云端校正本机缓存 ✓ " + t, "warn"); sw.title = "发现本机进度缓存落后于云端，已自动用云端数据纠正"; }
+
+else if (progStale){ progStale = false; setSync("⚠ 本机缓存·云端未连通 " + t, "warn"); sw.title = "云端没连上，这一屏显示的是本机缓存的数据\n可能与另一台屏不一致（另一台读的是云端）"; }
+
+else if (progReasserted){ const nr = progReasserted; progReasserted = 0; setSync("已补传 " + nr + " 条到云端 ✓ " + t, "warn"); sw.title = "本机有 " + nr + " 条进度比云端新，已重新上传（后写胜出）\n另一台屏下轮就会跟着更新"; }
 
   else if (cloudProgAtTxt){
     // ★ 显示云端进度数据的真实更新时间：一眼看出云端到底有没有收到新数据
@@ -3303,7 +3326,7 @@ function boot(){
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !nightPaused()) pull(); });
   window.addEventListener("focus", () => { if (!document.hidden && !nightPaused()) pull(); });      // 窗口重新获得焦点也立刻刷新（2026-10-15，对齐扫码页）
   window.addEventListener("pageshow", () => { if (!document.hidden && !nightPaused()) pull(); });    // 从后台/bfcache 回来也立刻刷新
-const APP_VER = "20261216a";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
+const APP_VER = "20261216c";   // ★ 本页版本：改动本页内联逻辑必须 bump，ver.json 的 door 字段同步改
 
 if (SL.verWatch) SL.verWatch({ field: "door", pageVer: APP_VER, skip: () => !!(nightPaused() || window.__CLOUD_PAUSED__ || document.fullscreenElement || document.body.classList.contains("fs")) });   // 版本自检：变了重载；★全屏时跳过，避免大屏自动退出全屏（2026-11-19）
 
