@@ -563,7 +563,26 @@ window.CloudSync = (function () {
     const hasLocal = !!local && local !== "{}" && local !== "null";
     if (!hasLocal) return pullResultRaw(PROG_KEY);   // 新设备：整份兜底（一次）
     const months = recentMonths();
-    const rs = await Promise.all(months.map(function(ym){ return pullResultRaw(shardKey(ym)); }));
+    const shKeys = months.map(shardKey);
+    /* ★ 2026-12-17：只拉「戳真的变了」的那一个月分片。
+       以前每次进度戳变化，所有设备都把当月+上月两片全下（~40KB wire/设备）。
+       戳本来就是同一次 in 查询拿到的，这里直接复用；没变的那个月用本机缓存顶上。 */
+    const cStamp = stampFromCache(shKeys);
+    const canReuse = cStamp.hitAll;
+    const rs = await Promise.all(months.map(function(ym, idx){
+      const sk = shKeys[idx];
+      if (canReuse){
+        try{
+          const cs = localStorage.getItem(sk + "__shard_stamp");
+          const cb = localStorage.getItem(sk + "__shard");
+          if (cs && cb && cs === cStamp.value[sk]){
+            const v = JSON.parse(cb);
+            if (v && typeof v === "object") return { ok:true, value:v, cached:1 };
+          }
+        }catch(e){}
+      }
+      return pullResultRaw(sk);
+    }));
     /* ★ 分片自愈（2026-12-08）：分片只在扫码/司机页写进度时才生成，
        发布后若无人点「货好」，所有设备一直回退整份 494KB，优化等于零。
        这里用本机已有的完整缓存一次性建立分片（写操作后台异步、不阻塞本次读取），
@@ -603,6 +622,15 @@ window.CloudSync = (function () {
       try { const v = JSON.parse(local); if (v && typeof v === "object" && Object.keys(v).length) return { ok: true, value: v, stale: 1 }; }catch(e){}
       return pullResultRaw(PROG_KEY);
     }
+    /* 真拉到新分片就更新本机分片缓存 + 对应戳；下次同戳直接复用，0 请求 */
+    rs.forEach(function(r, i){
+      if (!r || !r.ok || r.stale || r.cached || !r.value || typeof r.value !== "object") return;
+      try{
+        const sk = shKeys[i];
+        localStorage.setItem(sk + "__shard", JSON.stringify(r.value));
+        if (canReuse && cStamp.value[sk]) localStorage.setItem(sk + "__shard_stamp", cStamp.value[sk]);
+      }catch(e){}
+    });
     let merged = {};
     rs.forEach(function(r){ if (r.value && typeof r.value === "object") merged = mergeProgShards(merged, r.value); });
     const stale = rs.some(function(r){ return r.stale; }) ? 1 : 0;
@@ -658,7 +686,22 @@ window.CloudSync = (function () {
      预期：同机多开标签的请求数降到 1/N，实时性不变（TTL 只有 10 秒，
      远小于各页 20–60 秒的轮询周期，不会拖慢数据刷新）。 */
   const STAMP_CACHE_KEY = "cloud_stamp_cache_v1";
-  const STAMP_TTL_MS = 30000;          // ★ 2026-12-16：10s→30s。多标签共享同一份戳，8s/3s 页面不再每 10s 各查一遍；仍不慢于 30s 轮询页面的节奏
+  /* ★ 2026-12-17「一天 100MB」第三刀：自适应戳缓存。
+     线上抓包：稳态开销几乎全在「请求次数 × ~1.3KB 响应头」，正文很小。
+     原来固定 30s TTL ⇒ 每台电脑每分钟至少 2 次戳请求，全天几十万次。
+     现在：云端戳最近 5 分钟动过（现场正在点货好）→ 60s，保证分钟级同步；
+     连续 5 分钟没变化（ idle / 夜里）→ 300s，请求量降到 1/10。
+     焦点/可见时页面仍会立刻触发一次拉取（各页已有监听），实时性不受损。 */
+  const STAMP_TTL_MS = 60000;          // 活动期 60s（原 30s）
+  const STAMP_TTL_IDLE_MS = 300000;    // 静止期 300s
+  const STAMP_ACTIVE_WINDOW_MS = 300000; // 最近一次戳变化后 5 分钟内算「活动期」
+  function stampTTL(){
+    try{
+      const o = JSON.parse(localStorage.getItem(STAMP_CACHE_KEY) || "null");
+      if (o && o.chg && (Date.now() - o.chg) < STAMP_ACTIVE_WINDOW_MS) return STAMP_TTL_MS;
+    }catch(e){}
+    return STAMP_TTL_IDLE_MS;
+  }
   let stampInflight = null;            // 同标签并发去重：{keys:"a|b", promise:Promise}
   let stampCacheMem = {};              // 本标签内存缓存（避免每次都读 localStorage）
 
@@ -668,7 +711,7 @@ window.CloudSync = (function () {
       if (!raw) return null;
       const o = JSON.parse(raw);
       if (!o || !o.m || typeof o.m !== "object") return null;
-      if (!o.at || (Date.now() - o.at) > STAMP_TTL_MS) return null;   // 过期
+      if (!o.at || (Date.now() - o.at) > stampTTL()) return null;   // 过期（活动 60s / 静止 300s）
       return o;
     }catch(e){ return null; }
   }
@@ -681,11 +724,13 @@ window.CloudSync = (function () {
     let prev = null;
     try { const raw = localStorage.getItem(STAMP_CACHE_KEY); if (raw) prev = JSON.parse(raw); }catch(e){}
     let merged = {};
-    if (prev && prev.m && typeof prev.m === "object" && prev.at && (Date.now() - prev.at) <= STAMP_TTL_MS){
+    if (prev && prev.m && typeof prev.m === "object" && prev.at && (Date.now() - prev.at) <= stampTTL()){
       merged = prev.m;
     }
-    for (const k in map) merged[k] = map[k];
-    const o = { at: Date.now(), m: merged };
+    /* ★ 戳真的变了才刷新「活动期」窗口：静止期拉长缓存，现场有动作又立刻缩回 60s */
+    let changed = false;
+    for (const k in map){ if (merged[k] !== map[k]) changed = true; merged[k] = map[k]; }
+    const o = { at: Date.now(), m: merged, chg: changed ? Date.now() : ((prev && prev.chg) || 0) };
     stampCacheMem = o;
     try { localStorage.setItem(STAMP_CACHE_KEY, JSON.stringify(o)); }catch(e){}
   }
@@ -708,7 +753,7 @@ window.CloudSync = (function () {
     if (!e || e.key !== STAMP_CACHE_KEY) return;
     try{
       const o = JSON.parse(e.newValue || "null");
-      if (o && o.m && o.at && (Date.now() - o.at) <= STAMP_TTL_MS) stampCacheMem = o;
+      if (o && o.m && o.at && (Date.now() - o.at) <= stampTTL()) stampCacheMem = o;
     }catch(e){}
   }
   if (typeof window !== "undefined" && window.addEventListener){
@@ -778,7 +823,15 @@ window.CloudSync = (function () {
     const map = {};
     keys.forEach(function(k){
       map[k] = (k === PROG_KEY) ? progStampFrom(all) : (all[k] !== undefined ? all[k] : null);
-      if (k === PROG_KEY) map[k + "@whole"] = (all[PROG_KEY] !== undefined ? all[PROG_KEY] : null);
+      if (k === PROG_KEY){
+        map[k + "@whole"] = (all[PROG_KEY] !== undefined ? all[PROG_KEY] : null);
+        /* ★ 2026-12-17：把每个月分片的戳单独给出（同一次 in 查询，0 额外请求），
+           读端据此只拉「真变了的那一个月」，不再每次都下 2 个分片。 */
+        recentMonths().forEach(function(ym){
+          const sk = shardKey(ym);
+          map[k + "@" + ym] = (all[sk] !== undefined ? all[sk] : null);
+        });
+      }
     });
     return map;
   }
@@ -1189,18 +1242,41 @@ window.CloudSync = (function () {
       const localPart = localSh[ym] || {};
       const cloudPart = cloudSh[ym] || {};
       if (!Object.keys(localPart).length) continue;
-      /* 合并：云端已有的格子一个都不能少；本机更新的格子按 rv 规则竞争 */
-      let merged = Object.keys(cloudPart).length ? SL.mergeProg(cloudPart, localPart) : localPart;
-      /* 后写胜出复查：本机动作更新、但 rv 被云端压过 ⇒ 抬 rv 抢回来 */
+      /* ★ 2026-12-17 流量根治：只写「真正需要补传」的那几格。
+         旧做法把整个 mergeProg 并集写回：本机留着一个没有动作时间的旧格子，
+         也会让整片 upsert → 戳不停变、全站反复重下分片。
+         现在挑出两类合法格子：
+           ① ra 判定「本机动作更新却被 rv 压过」→ 抬 rv 抢回；
+           ② 本机 rv 已经比云端大（合并本来就赢、含撤回）→ 照本机写。
+         其余本机残留（无动作时间、状态更差）一律不写 → 零空转。 */
       const ra = SL.reassertProg(cloudPart, localPart);
-      if (ra && ra.count){
-        Object.keys(ra.cells).forEach(function(rk){
-          merged[rk] = merged[rk] || {};
-          Object.keys(ra.cells[rk]).forEach(function(ck){ merged[rk][ck] = ra.cells[rk][ck]; });
+      const mergedAll = Object.keys(cloudPart).length ? SL.mergeProg(cloudPart, localPart) : localPart;
+      const cells = {};
+      let need = 0;
+      Object.keys(localPart).forEach(function(rk){
+        const L = localPart[rk] || {};
+        Object.keys(L).forEach(function(ck){
+          const lc = L[ck] || {};
+          const cc = (cloudPart[rk] || {})[ck] || null;
+          const rc = (ra && ra.cells && ra.cells[rk]) ? ra.cells[rk][ck] : null;
+          if (rc){
+            cells[rk] = cells[rk] || {}; cells[rk][ck] = rc; need++; return;
+          }
+          /* 本机 rv 已赢过云端，且动作时间不比云端旧 ⇒ 这是合法的新决定（含撤回） */
+          if (cc && (Number(lc.rv) || 0) > (Number(cc.rv) || 0) &&
+              (Number(lc.u) || 0) >= (Number(cc.u) || 0)){
+            const mc = (mergedAll[rk] || {})[ck];
+            if (mc){ cells[rk] = cells[rk] || {}; cells[rk][ck] = mc; need++; }
+          }
         });
-      }
-      /* 内容与云端一模一样 ⇒ 不写（零流量）；有差异才写 —— 这也覆盖了
-         「云端根本没有这一格」的情况（合并不是跳过，是新建）。 */
+      });
+      if (!need) continue;
+      const merged = {};
+      Object.keys(cloudPart).forEach(function(rk){ merged[rk] = Object.assign({}, cloudPart[rk]); });
+      Object.keys(cells).forEach(function(rk){
+        merged[rk] = merged[rk] || {};
+        Object.keys(cells[rk]).forEach(function(ck){ merged[rk][ck] = cells[rk][ck]; });
+      });
       try{ if (canon(merged) === canon(cloudPart)) continue; }catch(e){}
       let diff = 0;
       Object.keys(merged || {}).forEach(function(rk){
