@@ -14,17 +14,23 @@ function ok(c, m, extra) { if (c) { pass++; console.log('  ✅ ' + m); } else { 
 function read(f) { return { t: fs.readFileSync(path.join(DIR, f), 'utf8'), b: fs.readFileSync(path.join(DIR, f)) }; }
 function crlfOK(b) { const c = (b.toString('binary').match(/\r\n/g) || []).length, l = (b.toString('binary').match(/\n/g) || []).length; return l - c === 0; }
 
-const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html', 'ver.json'];
+const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html', 'viewer.html', 'cloud-sync.js', 'ver.json'];
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-const WANT = {door:'20261208d', innr:'20261209e', ship:'20261210a', scan:'20261209a', drv:'20261209a'};
-for (const k of ['ship', 'door', 'innr', 'scan', 'drv']) { const w=WANT[k]; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
-for (const f of ['发货计划系统.html', '物流大屏.html', '物流门口大屏.html', '扫码.html', '司机扫码.html']) {
+const WANT = {door:'20261216c', innr:'20261216c', ship:'20261215h', scan:'20261215f', drv:'20261215e', viewer:'20261217a'};
+/* ★ 2026-12-15：两个大屏单独 bump（退货序号单独计数），其余页面仍停在 20261215b ——
+   每个改动的页只 bump 自己，不做全站连坐。 */
+for (const k of ['ship', 'door', 'innr', 'scan', 'drv', 'viewer']) { const w=WANT[k]; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
+// 各页版本号一律跟 ver.json 对应字段比对（写死版本号会在每次合法 bump 后假红）
+const PAGE_FIELD = { '发货计划系统.html': 'ship', '物流大屏.html': 'innr', '物流门口大屏.html': 'door',
+                     '扫码.html': 'scan', '司机扫码.html': 'drv' };
+for (const f of Object.keys(PAGE_FIELD)) {
   const t = read(f).t;
-  const w = f.indexOf('门口') >= 0 ? '20261208d' : (f.indexOf('大屏') >= 0 ? '20261209e' : (f.indexOf('发货') >= 0 ? '20261210a' : '20261209a'));
-  ok(t.includes(w), f + ' 版本号已 bump 到 ' + w);
+  const w = ver[PAGE_FIELD[f]];
+  ok(t.includes(w), f + ' 版本号与 ver.json.' + PAGE_FIELD[f] + ' 一致（' + w + '）');
 }
+ok(read('viewer.html').t.includes('"20261217a"'), 'viewer.html 版本自检常量已 bump 到当前版本');
 
 console.log('\n【② 发货计划页：墓碑戳查询】');
 {
@@ -69,21 +75,36 @@ console.log('\n【⑥ 2026-12-09 请求数削减（每次响应头+CF cookie≈8
 {
   const cs = read('cloud-sync.js').t;
   ok(cs.includes('select("key,updated_at").in("key", keys)'), '进度双分片戳合并为一次 in 查询（请求数减半）');
-  ok(cs.includes('JSON.stringify(merged) === JSON.stringify(r.value)'), '分片内容没变不 upsert（不刷新戳、不引发全员重下）');
+  /* ★ 2026-12-15：逐字节比较其实一直没生效（jsonb 会重排 key，永远不相等）→
+     每次进度推送都重写全部分片、戳全变、全员重下。改成规范化比较才真的「没变就不写」。 */
+  ok(cs.includes('canon(merged) === canon(r.value)'), '分片内容没变不 upsert（规范化比较，jsonb 重排 key 也判得出没变）');
   ok(cs.includes('canonStr(merged) === canonStr(cloudStr)'), '★ 引擎层保险：规范化比较（jsonb重排也能识别相同内容）跳过 upsert');
   ok(cs.includes('function canon(') && cs.includes('function canonStr('), '★ canon/canonStr 规范化指纹函数存在（根治逐字节比较被 jsonb key 顺序骗过）');
   const scan = read('扫码.html').t, drv = read('司机扫码.html').t;
-  ok(scan.includes('const POLL_MS = 5000;'), '扫码页 2s→5s');
-  ok(drv.includes('const POLL_MS = 5000;'), '司机页 2s→5s');
+  ok(scan.includes('const POLL_MS = 8000;'), '扫码页 5s→8s（均衡档）');
+  ok(drv.includes('const POLL_MS = 8000;'), '司机页 5s→8s（均衡档）');
   ok(scan.includes('planTick % 5 === 1'), '扫码页计划戳每5轮查一次');
   ok(drv.includes('slowTick % 5 === 1'), '司机页计划/物料戳每5轮查一次');
-  ok(read('物流大屏.html').t.includes('const POLL_MS = 30000;'), '内部大屏 5s→30s');
-  ok(read('viewer.html').t.includes('load(false), 30000'), 'viewer 15s→30s');
+  ok(read('物流大屏.html').t.includes('const POLL_MS = 30000;'), '内部大屏保持 30s（本轮不动）');
+  ok(read('viewer.html').t.includes('load(false), 60000'), 'viewer 30s→60s（均衡档）');
   const ship = read('发货计划系统.html').t;
-  ok(ship.includes('reconcileSafe(false); }catch(e){} }, 30000)'), '发货页自动校对 20s→30s');
-  ok(ship.includes('}, 10000);   // 2026-12-09'), '发货页看板探测 5s→10s');
+  ok(ship.includes('reconcileSafe(false); }catch(e){} }, 30000)'), '发货页自动校对保持 30s');
+  ok(ship.includes('}, 30000);   // 2026-12-10'), '发货页看板探测 20s→30s（与 reconcile 对齐，共用同一份戳缓存）');
   ok(ship.includes('localStorage.setItem(PLAN_APPLIED_KEY, st2)'), 'force 校对后重读云端戳，杜绝每轮整份自激推送');
   ok(ship.includes('localStorage.setItem("shipping_plans_stamp_v1", useStamp)'), '★ reconcileNow push 成功后重读真戳回写两个 key（切断30秒自激）');
+}
+
+console.log('\n【⑦ 2026-12-10 多键戳合并（一轮 3 个 GET → 1 个）】');
+{
+  const cs = read('cloud-sync.js').t;
+  ok(cs.includes('async function pullStamps(keys)'), '引擎新增 pullStamps 批量戳接口');
+  ok(cs.includes('select("key,updated_at").in("key", needKeys)'), '批量戳用一次 in 查询取回全部键（needKeys=缓存缺的键）');
+  ok(cs.includes('pullStamps, push'), '批量接口已导出到 window.CloudSync');
+  for (const f of ['物流大屏.html', 'viewer.html', '扫码.html', '司机扫码.html']){
+    ok(read(f).t.includes('CloudSync.pullStamps('), f + ' 已改用批量戳查询');
+  }
+  ok(read('物流大屏.html').t.includes('const POLL_MS = 30000;'), '大屏频率仍 30s（你定的实时性不变）');
+  ok(read('扫码.html').t.includes('const POLL_MS = 8000;'), '扫码频率仍 8s（现场实时性不变）');
 }
 
 console.log('\n结果：' + pass + ' 通过 / ' + fail + ' 失败');
