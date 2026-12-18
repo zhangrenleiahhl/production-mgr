@@ -1,15 +1,25 @@
 // 铸运通发货协作系统 PWA Service Worker
-// 策略：全站 network-first（页面和 JS 都拿最新 —— 2026-09-24 取证：手机端 cache-first 的旧
-//      scan-lib.js 让「质保书/车到」门禁失效，出现没有质保书却点成已完成的单子）；
-//      断网时才回退缓存。跨域（supabase.co 等）一律直接走网络，绝不拦截云同步。
-const CACHE = "zytd-shell-v3";
-const STATIC = ["manifest.json", "icon.svg", "auth.js", "cloud-config.js", "cloud-sync.js", "scan-lib.js", "staff-config.js"];
+// ★★ 2026-12-18 根治「发货系统进去卡」：全站本地缓存，第一次下载、之后秒开。
+// 背景：本项目此前 sw.js 从未被注册（死文件），全靠 GitHub Pages 的 max-age=600，
+//   10 分钟缓存一过就整份重下（1MB 资源 + 1 个 36 秒的 122KB 文件）→ 每次进去都卡。
+//
+// 三条铁律（哪条破了都会出事故，改动前先读）：
+//   ① 跨域请求（supabase.co / open-meteo 等）一律不拦截 —— 云同步/天气/登录直走网络。
+//   ② 任何「版本/破缓存」信号必须直走网络且绝不写缓存：
+//      ver.json、带 _vr / _t / _s / _r / _= 参数的请求。
+//      verWatch 靠 ver.json?_=<时间戳>(cache:no-store) 自检版本，一旦被缓存 → 永不升级
+//      （2026-10-30 大屏事故）；带 _vr 的是它强制回源拿新 HTML 的通道，绝对不能挡。
+//   ③ 静态脚本 URL 都带 ?v=版本号&h=内容哈希，缓存 key 用「完整 URL」：
+//      版本一变 URL 就变 → key 自动不同 → 天然不串版（2026-09-24 旧 scan-lib 事故的根治）。
+//
+// 缓存策略：
+//   - HTML：network-first + 900ms 快超时；超时/断网回退缓存（升级及时，弱网仍有秒开兜底）。
+//     注意 HTML 不预热缓存，只在成功拿到后写入，避免卡住旧版。
+//   - 静态 JS/CSS/图片：cache-first（命中即秒开，零网络； miss 才下载并缓存）。
+//
+const CACHE = "zytd-v5-20261218";
 
-self.addEventListener("install", e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(STATIC).catch(() => {})).catch(() => {}));
-});
-
+self.addEventListener("install", e => { self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
@@ -18,41 +28,69 @@ self.addEventListener("activate", e => {
   })());
 });
 
+// 是否「必须直走网络」的版本/破缓存信号
+function mustNetwork(u){
+  if (/\/ver\.json(?:[?#]|$)/.test(u.pathname)) return true;
+  var q = u.search;
+  return /[?&]_(vr|t|s|r|d)=/.test(q) || /[?&]_=/.test(q);
+}
+
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) return;       // 跨域直走网络（云同步不受影响）
+  let url;
+  try { url = new URL(req.url); } catch(_) { return; }
+  if (url.origin !== location.origin) return;       // ① 跨域直走网络
+  if (mustNetwork(url)) return;                     // ② 版本/破缓存信号直走网络，不读不写
 
-  // HTML 主入口：永远走网络、绝不写缓存 —— 保证任何改动上线后立即生效，
-  // 从根上消除「旧 SW 缓存的旧 HTML 卡住页面、新功能永远看不到」的问题（2026-10-13 修）。
-  // 断网时才回退缓存里的旧 HTML，至少页面打得开。
   const accept = req.headers.get("accept") || "";
   const isHtml = url.pathname.endsWith(".html") || accept.includes("text/html");
-  if (isHtml) {
+
+  if (isHtml){
+    // HTML：有缓存→network-first + 短超时（慢网秒开兜底，升级仍及时）；
+    //       无缓存→耐心等网络（★ 首次访问绝不能 900ms 超时白屏）。
     e.respondWith((async () => {
+      const cached = await caches.match(req);
+      if (!cached){
+        try {
+          const resp = await fetch(req);
+          if (resp && resp.ok){
+            const c = await caches.open(CACHE);
+            c.put(req, resp.clone());
+          }
+          return resp;
+        } catch (_) { return Response.error(); }
+      }
       try {
-        return await fetch(req);            // 不写缓存
+        const resp = await Promise.race([
+          fetch(req),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("html-timeout")), 900))
+        ]);
+        if (resp && resp.ok){
+          const c = await caches.open(CACHE);
+          c.put(req, resp.clone());
+        }
+        return resp;
       } catch (_) {
-        const cached = await caches.match(req);
-        return cached || Response.error();
+        return cached;   // 有缓存兜底，慢网秒开
       }
     })());
     return;
   }
 
-  // 其他同源资源（JS/CSS/图片）：network-first，拿到新的就更新缓存；断网用缓存兜底
+  // 静态资源（JS/CSS/图片）：cache-first，key=完整 URL（版本戳天然隔离）
   e.respondWith((async () => {
+    const cached = await caches.match(req);
+    if (cached) return cached;
     try {
-      const net = await fetch(req);
-      if (net.ok) {
+      const resp = await fetch(req);
+      if (resp && resp.ok){
         const c = await caches.open(CACHE);
-        c.put(req, net.clone());
+        c.put(req, resp.clone());
       }
-      return net;
+      return resp;
     } catch (_) {
-      const cached = await caches.match(req);
-      return cached || Response.error();
+      return Response.error();
     }
   })());
 });
