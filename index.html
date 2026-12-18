@@ -227,6 +227,9 @@
     if(!SHELL_STAMP){ SHELL_STAMP=String(Date.now()); sessionStorage.setItem("pm_shell_stamp",SHELL_STAMP); }
   }catch(e){ SHELL_STAMP=String(Date.now()); }
   const isMain=p=>p.indexOf("发货计划系统.html")===0;
+  /* ★ 2026-12-18：发货页逻辑外置到 ship-core.js，用 96KB 精简版加载（原 470KB 保留给直接收藏夹打开/测试）。
+     只映射实际加载 URL；tab 状态、last_client_tab 仍用业务页名，行为不变。 */
+  const loadUrl=p=>p.replace("发货计划系统.html","发货计划系统-lite.html");
   let curPage="";
   function curFrame(){ return (frame2 && !frame2.classList.contains("hide")) ? frame2 : frame; }
   function switchTo(page){
@@ -234,7 +237,7 @@
     const reused=target.getAttribute("data-page")===page;
     if(!reused){                                        // ★ 同一页绝不重新设置 src
       target.setAttribute("data-page",page);
-      const fresh=page+(page.includes("?")?"&":"?")+"_s="+SHELL_STAMP;
+      const fresh=loadUrl(page)+(page.includes("?")?"&":"?")+"_s="+SHELL_STAMP;
       showSkel(target,"正在加载"+([...tabs].find(t=>t.dataset.page===page)?.textContent.trim().replace(/^\S+\s*/,"")||"页面")+"…",fresh);  // ★ 真正要下载新页时才显示骨架
       target.src=fresh;
     }
