@@ -48,6 +48,11 @@ ok(shipVer >= '20261109c', '发货计划 APP_VER ≥ 基线 20261109c（实际 '
 ok(/if\(\/\[\?&\]_s=\/\.test\(q\)\)return;/.test(SHIP), '★ 发货计划：外壳已带 _s= 时跳过 location.replace');
 ok(SHIP.indexOf('location.replace(u+(u.indexOf("?")>=0?"&":"?")+"_t="+APP_VER)') >= 0,
    '★ 单独打开（无 _s=）仍保留原防缓存重定向');
+/* ★ 2026-12-11 收藏夹秒开：防缓存重定向只在「版本真的变了」时做一次，
+   同版本反复从收藏夹打开（URL 无 _t=）必须跳过重载，否则慢机要几分钟白屏。 */
+ok(SHIP.indexOf('localStorage.getItem("ship_boot_ver")') >= 0 &&
+   SHIP.indexOf('if(seen===APP_VER) return;') >= 0,
+   '★★ 同版本从收藏夹打开跳过 location.replace（不再每次重载整页）');
 
 ok(SHIP.indexOf('_t=Date.now()') < 0, '★ 发货页没有 Date.now() 时间戳');
 
@@ -62,7 +67,7 @@ console.log('\n================ ④ jsdom 行为：切页真的不重载 =======
   const f = w.document.getElementById('frame'), f2 = w.document.getElementById('frame2');
   ok(!!f && !!f2, '两个 iframe 都在 DOM 里');
   const first = f.getAttribute('src') || '';
-  ok(first.indexOf('发货计划系统.html') >= 0 && /[?&]_s=\d+/.test(first),
+  ok(/发货计划系统(-lite)?\.html/.test(first) && /[?&]_s=\d+/.test(first),
      '冷启动主 iframe 已加载发货计划页且带会话戳', first);
   ok(f2.classList.contains('hide'), '辅 iframe 初始隐藏(visibility)');
 
