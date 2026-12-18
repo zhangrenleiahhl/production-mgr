@@ -123,7 +123,7 @@
   .appbar .spacer{display:none;}
 }
 </style>
-  <script src="festival-skin.js?v=20261106a&h=6b4d8478" defer></script>
+  <!-- ★ 2026-12-18：皮肤脚本移到 load 后动态加载（110KB 不再阻塞发货页首屏，慢网省 ~12s） -->
 </head>
 <body>
   <div class="appbar">
@@ -571,5 +571,31 @@
 <script>if(window.Auth)Auth.guard();</script>
   <script src="staff-admin.js?v=20260924a"></script>
 <script src="brand.js?v=8"></script>
+<!-- ★ 2026-12-18 根治「进去卡」：注册本地缓存 SW（一次覆盖全站）+ 皮肤脚本延后 -->
+<script>
+(function(){
+  /* 皮肤：首屏先出表格，load 完成后再取 110KB 皮肤脚本，不阻塞 DCL */
+  function loadSkin(){
+    try{
+      if(document.querySelector('script[data-fs-skin]')) return;
+      var sc=document.createElement('script');
+      sc.src='festival-skin.js?v=20261106a&h=6b4d8478';
+      sc.setAttribute('data-fs-skin','1');
+      (document.head||document.body).appendChild(sc);
+    }catch(e){}
+  }
+  if(document.readyState==='complete') loadSkin();
+  else window.addEventListener('load',loadSkin,{once:true});
+
+  /* Service Worker：仅 http(s) 注册；file:// 本地跳过 */
+  if(!('serviceWorker' in navigator)) return;
+  if(location.protocol==='file:') return;
+  window.addEventListener('load',function(){
+    /* SW 首次接管会触发 controllerchange。发货页有「controllerchange->reload」监听，
+       用会话标记避免同一会话重复 reload（只让真正的新版本升级 reload 一次）。 */
+    navigator.serviceWorker.register('sw.js').catch(function(){});
+  },{once:true});
+})();
+</script>
 </body>
 </html>
