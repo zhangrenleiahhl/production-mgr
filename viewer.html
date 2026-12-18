@@ -832,7 +832,7 @@ function init(){
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(false); });
   window.addEventListener("focus", () => { if (!document.hidden) load(false); });   // 窗口重新获得焦点也立刻刷新（2026-10-15）
-  var VIEWER_VER = "20261215e";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
+  var VIEWER_VER = "20261217a";   // ★ 本页版本（均衡档：轮询 30s->60s）；ver.json 的 viewer 字段同步改
   if (SL.verWatch) SL.verWatch({ field: "viewer", pageVer: VIEWER_VER });   // 线上版本自检：版本变了自动重载（2026-12-10 起按 viewer 字段）
 
   $("refresh").onclick = () => load(true);
@@ -855,6 +855,12 @@ function init(){
   $("codesBtn").onclick   = () => showCodes();
 
   startClock();
+
+  // 后台预热 Excel 组件（首屏完成后才跑，不影响打开速度）
+  try{
+    if (document.readyState === "complete") warmXLSX();
+    else window.addEventListener("load", warmXLSX, {once:true});
+  }catch(e){}
 
 }
 
@@ -2103,7 +2109,7 @@ function ensureXLSX(){
 
     const s = document.createElement("script");
 
-    s.src = "xlsx.full.min.js";
+    s.src = "xlsx.full.min.js?v=20261217a&h=06b05895";
 
     s.onload = () => setTimeout(() => resolve(typeof XLSX !== "undefined"), 0);
 
@@ -2117,6 +2123,18 @@ function ensureXLSX(){
 
 }
 
+
+/* ★ 2026-12-17 下载提速：首屏空闲后后台把 Excel 组件下好（880KB，GitHub Pages，不占 Supabase 流量）。
+   用户点「下载所选单 Excel」时组件已在浏览器缓存 → 秒开，不再现场等半分钟。
+   ★ 不阻塞首屏：用 load 事件 + requestIdleCallback（无则 setTimeout 延后 2.5s），且只预取一次。 */
+function warmXLSX(){
+  if (typeof XLSX !== "undefined" || __xlsxPromise) return;
+  var go = function(){ try { ensureXLSX(); } catch(e){} };
+  try{
+    if (window.requestIdleCallback) requestIdleCallback(go, {timeout: 8000});
+    else setTimeout(go, 2500);
+  }catch(e){ setTimeout(go, 2500); }
+}
 
 
 async function exportExcel(rows, name, date, rec){
@@ -2205,44 +2223,56 @@ function batchMatrix(recs){
 
 async function batchDownload(fmt){
 
-  const ids = [...document.querySelectorAll(".rec-sel:checked")].map(c => c.dataset.id);
+  // ★ 2026-12-17：点击当帧就给反馈，别让用户对着没反应的按钮干等
+  const btn = fmt === "excel" ? $("batchExcel") : $("batchCsv");
+  const oldText = btn ? btn.textContent : "";
+  const busy = fmt === "excel" ? "⏳ 正在生成 Excel…" : "⏳ 正在生成 CSV…";
+  const setBusy = on => { if (!btn) return; btn.disabled = !!on; btn.textContent = on ? busy : oldText; };
+  setBusy(true);
+  try{
 
-  const recs = RECORDS.filter(r => ids.includes(String(r.id)));
+    const ids = [...document.querySelectorAll(".rec-sel:checked")].map(c => c.dataset.id);
 
-  if (!recs.length){ alert("请先勾选要下载的计划单（卡片左侧的方框）"); return; }
+    const recs = RECORDS.filter(r => ids.includes(String(r.id)));
+
+    if (!recs.length){ alert("请先勾选要下载的计划单（卡片左侧的方框）"); return; }
 
 
 
-  const {head, data, tonCol} = batchMatrix(recs);
+    const {head, data, tonCol} = batchMatrix(recs);
 
-  if (fmt === "excel"){
+    if (fmt === "excel"){
 
-    if (!(await ensureXLSX())){ alert("Excel 组件加载失败，请检查网络后重试（也可改用 CSV 导出）"); return; }
+      if (!(await ensureXLSX())){ alert("Excel 组件加载失败，请检查网络后重试（也可改用 CSV 导出）"); return; }
 
-    const ws = XLSX.utils.aoa_to_sheet([head, ...data]);   // 不做单元格合并，每行完整
+      const ws = XLSX.utils.aoa_to_sheet([head, ...data]);   // 不做单元格合并，每行完整
 
-    styleTonColumn(ws, tonCol, data.length);               // 「客户吨位」= 数值单元格，可直接求和
+      styleTonColumn(ws, tonCol, data.length);               // 「客户吨位」= 数值单元格，可直接求和
 
-    const wb = XLSX.utils.book_new();
+      const wb = XLSX.utils.book_new();
 
-    XLSX.utils.book_append_sheet(wb, ws, "批量发货计划");
+      XLSX.utils.book_append_sheet(wb, ws, "批量发货计划");
 
-    XLSX.writeFile(wb, `发货计划_批量${recs.length}单.xlsx`);
+      XLSX.writeFile(wb, `发货计划_批量${recs.length}单.xlsx`);
 
-  } else {
+    } else {
 
-    const csv = csvText(head, data, tonCol);
+      const csv = csvText(head, data, tonCol);
 
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
 
-    const a = document.createElement("a");
+      const a = document.createElement("a");
 
-    a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(blob);
 
-    a.download = `发货计划_批量${recs.length}单.csv`;
+      a.download = `发货计划_批量${recs.length}单.csv`;
 
-    a.click();
+      a.click();
 
+    }
+
+  } finally {
+    setBusy(false);   // 成功/失败/早退都恢复按钮，绝不卡成「生成中」
   }
 
 }
