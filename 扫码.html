@@ -419,6 +419,22 @@
 
   .pfilter select:focus{border-color:#2563eb;}
 
+
+  /* ===== 2026-12-21：车辆取消 / 撤销取消 + 发货明细弹层 ===== */
+  .cxlx{width:100%;text-align:center;background:#fff5f5;border:1px dashed #fca5a5;border-radius:9px;
+    color:#b91c1c;font-size:13px;font-weight:800;padding:7px 10px;font-family:inherit;cursor:pointer;}
+  .cxlx:active{background:#fee2e2;}
+  .undo.uncx{background:#fee2e2;color:#b91c1c;border-color:#fca5a5;}
+  .rh .detbtn{flex-shrink:0;padding:3px 8px;border:1px solid #bfdbfe;border-radius:7px;background:#eff6ff;
+    color:#1d4ed8;font-size:11.5px;font-weight:800;font-family:inherit;cursor:pointer;}
+  .rh .detbtn:active{background:#dbeafe;}
+  .dtltab{width:100%;border-collapse:collapse;background:#fff;font-size:13px;}
+  .dtltab th,.dtltab td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;word-break:break-word;}
+  .dtltab th{background:#f8fafc;color:#475569;font-weight:800;font-size:12px;}
+  .dtltab td.q{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .dtlsum{padding:9px 12px;background:#f8fafc;color:#334155;font-size:13px;font-weight:800;
+    display:flex;justify-content:space-between;}
+
 </style>
 
 <link rel="manifest" href="manifest.json">
@@ -548,6 +564,16 @@
 
 </div>
 
+
+
+<!-- 发货明细弹层（2026-12-21）：点卡片「明细」看这一车装了什么 -->
+<div id="detailModal" class="modal">
+  <div class="mhd">
+    <div id="detailTitle" style="flex:1;min-width:0;color:#fff;font-size:15px;font-weight:800;line-height:1.35;"></div>
+    <button type="button" id="detailClose" class="mclose">关闭</button>
+  </div>
+  <div id="detailBody" class="mres"></div>
+</div>
 
 
 <div id="tip"></div>
@@ -701,7 +727,7 @@ const esc = SL.esc;
 
 const POLL_MS = 8000;    // 2026-12-10：5s->8s（均衡档省流量：每个戳请求 ≈1KB 出站；8s 仍够现场实时，点货各操作即时上传不受影响）
 let pullingProg = false;  // ★ 5s 轮询：上一轮拉取没回就先跳过，避免并发戳查询 / 重复渲染
-const APP_VER = "20261215f";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
+const APP_VER = "20261221a";   // ★ 本页版本：改动本页内联逻辑必须 bump；ver.json 的 scan 字段同步改
 
 const LITTLE = ["待确认", "货好", "装货中", "已完成"];
 
@@ -1497,6 +1523,7 @@ function rowHtml(r){
 
     "</div>" +
 
+    '<button type="button" class="detbtn" data-detail="1" title="看这趟车的发货明细">📋 明细</button>' +
     '<span class="badge ' + (cancelled ? "cx" : ("s" + s)) + '">' + esc(cancelled ? "已取消" : SL.STEP_NAME[s]) + "</span></div>" +
 
     '<div class="steps"><div class="track">' + track + '</div><div class="lbls">' + lbls + "</div></div>" +
@@ -1538,7 +1565,7 @@ function rowHtml(r){
 
         ? '<span class="carx">已取消</span>' +
 
-          '<button type="button" class="undo" disabled title="撤销取消请到发货计划系统的「发货进度」看板">↩</button>'
+          '<button type="button" class="undo uncx" data-uncxl="1" title="撤销车辆取消">↩</button>'
 
         : (lkCar
 
@@ -1561,6 +1588,8 @@ function rowHtml(r){
                 (lkUndo ? ' data-lock="' + esc(lkUndo) + '"' : ' title="撤回最近那一次"') + '>↩</button>')) +
 
         '</div>' +
+
+      (cancelled ? "" : '<div class="row2"><button type="button" class="cxlx" data-cxl="1">🚫 车辆取消（这趟不来了）</button></div>') +
 
       (tsTxt ? '<div class="ts">' + tsTxt + "</div>" : "") +
 
@@ -1593,6 +1622,13 @@ function bind(){
     const un = row.querySelector("[data-undo]");
 
     if (un) un.onclick = () => undo(rk, ck);
+
+    /* ★ 2026-12-21：车辆取消 / 撤销取消 / 发货明细 —— 手机端就地完成，不再跑管理端 */
+    row.querySelectorAll("[data-cxl]").forEach(b => { b.onclick = () => cancelCar(rk, ck); });
+    row.querySelectorAll("[data-uncxl]").forEach(b => { b.onclick = () => uncancelCar(rk, ck); });
+    row.querySelectorAll("[data-detail]").forEach(b => { b.onclick = () => openDetail(rk, ck); });
+    const rhEl = row.querySelector(".rh");
+    if (rhEl) rhEl.onclick = (e) => { if (e.target && e.target.closest && e.target.closest("button")) return; openDetail(rk, ck); };
 
     /* ★ 最后再挂一遍「没分配给你」的那些按钮：点了只说明原因，绝不动数据
 
@@ -1782,6 +1818,110 @@ function undo(rk, ck){
 
 
 
+/* ---------- 车辆取消 / 撤销取消（2026-12-21 手机端直接做） ---------- */
+
+function cancelCar(rk, ck){
+
+  if (!session()){ tip("请先登录", "err"); return; }
+
+  const cur = ((PROG[rk] || {})[ck] || {});
+
+  if ((cur.cx || 0) === 1){ tip("这趟车已经取消了"); return; }
+
+  const cust = String(ck).split("|")[0];
+
+  SL.uiConfirm("确定取消【" + cust + "】的车辆吗？\n\n取消后：大屏车辆栏显示红字「取消」，这趟不算「车已到」，也不算「已完成」。\n（点错了可在本行点 ↩ 撤销取消）", function(){
+
+    const r = SL.applyCarCancel(PROG, rk, ck, who());   // ★ 走公共库：cx=1 / car 清 0 / rv 自增（否则云端旧数据会合并掉）
+
+    if (!r.changed){ tip("已经是取消状态了"); return; }
+
+    saveProg("已取消车辆：" + cust);
+
+    refresh();
+
+  }, { title: "车辆取消" });
+
+}
+
+function uncancelCar(rk, ck){
+
+  if (!session()){ tip("请先登录", "err"); return; }
+
+  const cust = String(ck).split("|")[0];
+
+  SL.uiConfirm("撤销【" + cust + "】的车辆取消？\n\n撤销后回到「车未到」，等司机重新签到。", function(){
+
+    const r = SL.applyCarUncancel(PROG, rk, ck, who());
+
+    if (!r.changed){ tip("本来就没有取消"); return; }
+
+    saveProg("已撤销车辆取消：" + cust);
+
+    refresh();
+
+  }, { title: "撤销取消" });
+
+}
+
+/* ---------- 发货明细（2026-12-21）：型号 / 数量 / 订单号 / 箱数 ---------- */
+
+function openDetail(rk, ck){
+
+  const row = ROWS.find(function(x){ return x.rk === rk && x.ck === ck; });
+
+  if (!row){ tip("找不到这趟的明细"); return; }
+
+  const rec = row.rec || {};
+
+  // 只取这一张单里「同一客户 + 同一发货日期」的明细行（跟卡片同一个口径）
+  const lines = (rec.rows || []).filter(function(x){ return SL.custKeyOf(x) === ck; });
+
+  $("detailTitle").textContent = "📋 " + (row.customer || "") + " · 发货明细";
+
+  let sumQty = 0, sumBox = 0;
+
+  const body = lines.map(function(x){
+
+    const q = parseFloat(x.qty) || 0, b = parseFloat(x.box) || 0;
+
+    sumQty += q; sumBox += b;
+
+    const ord = String(x.orderno == null ? "" : x.orderno).trim();
+
+    const orderNo = (ord && ord !== "/") ? ord : String(x.delivery || "—");
+
+    return "<tr><td>" + esc(x.model || "—") + "</td>" +
+
+      '<td class="q">' + esc(x.qty == null ? "0" : x.qty) + "</td>" +
+
+      "<td>" + esc(orderNo) + "</td>" +
+
+      '<td class="q">' + esc(x.box == null ? "0" : x.box) + "</td></tr>";
+
+  }).join("");
+
+  $("detailBody").innerHTML =
+
+    '<div style="background:#fff;border-bottom:1px solid var(--line);padding:9px 12px;font-size:12px;color:var(--muted);">' +
+
+      "单号 <b>" + esc(rec.no || "—") + "</b>　发货日期 <b>" + esc(row.shipdate || "—") + "</b>　共 " + lines.length + " 行</div>" +
+
+    (lines.length
+
+      ? '<table class="dtltab"><thead><tr><th>型号</th><th style="text-align:right">数量</th><th>订单号</th><th style="text-align:right">箱数</th></tr></thead><tbody>' + body + "</tbody></table>" +
+
+        '<div class="dtlsum"><span>合计</span><span>数量 ' + Math.round(sumQty) + '　箱数 ' + (Math.round(sumBox * 10) / 10) + "</span></div>"
+
+      : '<div class="mempty">这趟没有明细行</div>');
+
+  $("detailModal").className = "modal show";
+
+}
+
+function closeDetail(){ $("detailModal").className = "modal"; }
+
+
 /* ---------- 模糊搜索（登录后定位客户） ---------- */
 
 function openSearch(){
@@ -1875,6 +2015,8 @@ $("searchInput").addEventListener("input", (e) => renderSearch(e.target.value));
 $("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter"){ const f = $("searchResults").querySelector(".sit"); if (f) f.onclick(); } });
 
 $("searchModal").addEventListener("click", (e) => { if (e.target === $("searchModal")) closeSearch(); });
+$("detailModal").addEventListener("click", (e) => { if (e.target === $("detailModal")) closeDetail(); });
+$("detailClose").onclick = closeDetail;
 
 
 
