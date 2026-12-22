@@ -42,6 +42,23 @@ self.addEventListener("fetch", e => {
   try { url = new URL(req.url); } catch(_) { return; }
   if (url.origin !== location.origin) return;       // ① 跨域直走网络
   if (mustNetwork(url)) return;                     // ② 版本/破缓存信号直走网络，不读不写
+  /* ★ 2026-12-18 收藏夹直达提速：用户收藏的是老 URL「发货计划系统.html」(470KB 全内联)。
+     SW 可拦截顶层导航；在网络层直接 302 到 lite 版（96KB + 可缓存 ship-core.js），
+     收藏 URL 一字不改，点开即走快路，与首页标签栏完全对齐。
+     ① 必须在 mustNetwork 之后：带 _vr/_t/_s 的升级信号一律放行，绝不挡自动升级。
+     ② 中文 pathname 在 URL 里是 %E5%8F%91... 编码，必须 decodeURIComponent 后才能比对。
+     ③ 只挺顶层导航(req.mode==='navigate')；非导航/静态资源不受影响。 */
+  try {
+    var dpath = decodeURIComponent(url.pathname);
+    if (req.mode === 'navigate' && dpath.endsWith('/' + '发货计划系统' + '.html')) {
+      var lite = new URL(url.href);
+      lite.pathname = dpath.replace(/(\/发货计划系统)\.html$/, '$1-lite.html');
+      if (!/[?&]_s=/.test(lite.search)) lite.search += (lite.search ? '&' : '?') + '_s=1';
+      e.respondWith(Response.redirect(lite.href, 302));
+      return;
+    }
+  } catch (_) {}
+
 
   const accept = req.headers.get("accept") || "";
   const isHtml = url.pathname.endsWith(".html") || accept.includes("text/html");
