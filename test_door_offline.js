@@ -28,7 +28,7 @@ ok(door.includes('cloud-pause.js?v=20261208b'),'引用带版本号');
 ok(door.includes('window.__CLOUD_PAUSED__ || document.fullscreenElement'),'离线时 verWatch 跳过（不发外网请求）');
 ok(door.includes('本机缓存'),'状态栏有本机缓存文案（断网后正常显示）');
 ok(door.includes('loadLocal()'),'断网时从本机缓存加载数据');
-ok(door.includes('20261208d'),'APP_VER 已 bump');
+ok(door.includes('20261216c'),'APP_VER 已 bump');
 
 console.log('\n【③ 两屏自愈周期 30分钟 → 1小时】');
 for(const f of ['物流大屏.html','物流门口大屏.html']){
@@ -41,8 +41,8 @@ for(const f of ['物流大屏.html','物流门口大屏.html']){
 
 console.log('\n【④ 版本联动】');
 const ver=JSON.parse(read('ver.json').t);
-ok(ver.door==='20261208d'&&ver.innr==='20261209e','ver.json door=20261208d innr=20261209b',ver.door+'/'+ver.innr);
-ok(ver.ship==='20261210a'&&ver.scan==='20261209a','其它页面版本已按本轮 bump');
+ok(ver.door==='20261216c'&&ver.innr==='20261216c','ver.json door/innr = 20261216c',ver.door+'/'+ver.innr);
+ok(ver.ship==='20261215h'&&ver.scan==='20261221a'&&ver.drv==='20261215e','其它页面版本已按本轮 bump');
 
 console.log('\n【⑤ 内部大屏仍联网】');
 const inner=read('物流大屏.html').t;
