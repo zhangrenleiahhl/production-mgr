@@ -18,7 +18,7 @@ const FILES = ['发货计划系统.html', '物流大屏.html', '物流门口大�
 console.log('\n【① 行尾 / 语法 / 版本】');
 for (const f of FILES) { const { b } = read(f); ok(crlfOK(b), f + ' 纯 CRLF'); }
 const ver = JSON.parse(read('ver.json').t);
-const WANT = {door:'20261216c', innr:'20261216c', ship:'20261215h', scan:'20261215f', drv:'20261215e', viewer:'20261217a'};
+const WANT = {door:'20261216c', innr:'20261216c', ship:'20261215h', scan:'20261221a', drv:'20261215e', viewer:'20261217a'};
 /* ★ 2026-12-15：两个大屏单独 bump（退货序号单独计数），其余页面仍停在 20261215b ——
    每个改动的页只 bump 自己，不做全站连坐。 */
 for (const k of ['ship', 'door', 'innr', 'scan', 'drv', 'viewer']) { const w=WANT[k]; ok(ver[k] === w, 'ver.json.' + k + ' = ' + w, ver[k]); }
