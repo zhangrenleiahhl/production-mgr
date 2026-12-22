@@ -41,7 +41,10 @@
   var CLOUD_KEY = 'festival_skin_override_v1';        // 云端 app_data 键（全站统一皮肤）
   /* ★ 2026-12-07 用户口径：发货计划系统是数据录入主界面，强制不显示节日皮肤；
      只影响这一页，不写全局关闭标记，其它页面照常按日期/云端设置显示。 */
-  var FORCE_OFF_PAGES = { '发货计划系统.html': 1 };
+  /* ★ 2026-12-22 用户口径：皮肤系统只保留两个大屏，其它页面一律不显示。
+     改为白名单：只有命中 ONLY_PAGES 的页面才渲染皮肤，其余全部走 force-off。
+     window.FestivalSkin 仍在 refresh 之前赋值，发货页假期表 / 大屏截图 API 不受影响。 */
+  var ONLY_PAGES = { '物流大屏.html': 1, '物流门口大屏.html': 1 };
 
   /* ---------- 小工具 ---------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -1142,7 +1145,9 @@ var ALMANAC = {
         lsSet(KEY_ON_MIGRATED, '1');
       }
       /* ★ 发货计划系统强制无皮肤：只改本页渲染，不动 KEY_OFF，不影响其它页面与云端设置 */
-      if (FORCE_OFF_PAGES[pageName()]) {
+      /* ★ 2026-12-22：只保留两个大屏的皮肤，其它页面一律强制无皮肤。
+         只改本页渲染，不动 KEY_OFF，不影响其它页面与云端设置；全局对象照常可用。 */
+      if (!ONLY_PAGES[pageName()]) {
         apply(null);
         try {
           document.documentElement.setAttribute('data-fs', 'off');
