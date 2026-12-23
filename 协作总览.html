@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>铸运通发货协作系统 · 协作总览</title>
+<style>
+/* ==========================================================================
+   协作总览（工作台首页内容区）
+   --------------------------------------------------------------------------
+   设计稿：12 克莱因极简 方案 —— 与 Ardot 设计稿同构（KPI 卡 / 执行表 / 协同动态 /
+   待处理提醒 / 吨位趋势 / 达成率）。
+   数据：全部来自真实业务数据（shipping_plans_v1 发布记录 + shipping_progress_v1 进度），
+        行组装复用 scan-lib 的 SL.boardRows / SL.boardStats —— 与内部大屏同一口径，
+        不会出现「看板一个数、大屏另一个数」。
+   配色：只用主题变量（--tp-*），13 套主题切换时自动跟随，不写死任何颜色。
+   ========================================================================== */
+:root{
+  --tp-bg:#F8FAFF; --tp-card:#FFFFFF; --tp-line:#E2E8F0; --tp-txt:#0F172A;
+  --tp-muted:#64748B; --tp-brand:#1249FD; --tp-brand-d:#0B258C; --tp-soft:#EAF1FF; --tp-accent:#C22B1E;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Microsoft YaHei","PingFang SC",sans-serif;
+  /* 设计稿底色：#F3FAF8 薄荷白 + 右上品牌蓝光晕（峰值约 30% 不透明度）+ 左上暖白光晕 */
+  background:
+    radial-gradient(660px 440px at 99% 1%, color-mix(in srgb,var(--tp-brand) 32%,transparent), transparent 72%),
+    radial-gradient(620px 480px at 2% 5%, rgba(245,232,228,.30), transparent 72%),
+    var(--tp-bg);
+  color:var(--tp-txt);
+  /* 设计稿：内容区相对主框架左边距 24px（标题 y=24） */
+  padding:24px; overflow:auto; -webkit-font-smoothing:antialiased;
+}
+/* 设计稿内容区总宽 1152（24 + KPI 276×4 + 间距16×3 + 右栏 276 + 间距16） */
+#wbRoot{max-width:1152px;}
+/* ---------- 页头（设计稿：大标题 + 副标题 + 右侧按钮）---------- */
+.wb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:25px;}
+.wb-head h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.3px;line-height:1.2;color:#1D202A;}
+.wb-head .sub{margin-top:8px;font-size:11px;color:#555968;line-height:1.5;}
+.wb-head .sub b{color:#1249FD;font-weight:600;}
+.wb-acts{display:flex;gap:12px;align-items:center;flex:0 0 auto;}
+.wb-btn{
+  border:1px solid var(--tp-line);background:var(--tp-card);color:var(--tp-txt);
+  border-radius:999px;height:40px;padding:0 20px;font-size:13px;font-weight:700;cursor:pointer;
+  transition:.15s;white-space:nowrap;font-family:inherit;
+  /* 设计稿次级按钮：纯白胶囊 + 双层投影（dy3/blur0.5 硬边 + dy7/blur5 柔边） */
+  box-shadow:0 3px 1px rgba(29,32,42,.36),0 7px 10px rgba(29,32,42,.16);
+}
+.wb-btn:hover{border-color:var(--tp-brand);color:var(--tp-brand);}
+/* 主按钮：设计稿 3D 立体胶囊（逐像素对齐 Ardot 导出 SVG）
+   正面 = 垂直渐变 #1249FD(0%) → #1249FD(62%) → #0C2EA1(84%) → #C22A1D(100%)
+   → 底部自然过渡出朱红挤出边，形成「按下厚度」；
+   外加 1px 白色描边环（半透明白 #FCFCFD .55）与双层投影。 */
+.wb-btn.primary{
+  background:linear-gradient(180deg,
+    var(--tp-brand) 0%,
+    var(--tp-brand) 62%,
+    var(--tp-brand-d) 84%,
+    var(--tp-accent,#C22B1E) 100%);
+  border:none;color:#fff;position:relative;
+  box-shadow:
+    0 3px 1px rgba(29,32,42,.36),
+    0 7px 10px rgba(29,32,42,.16);
+}
+.wb-btn.primary::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  border:1px solid rgba(252,252,253,.55);
+}
+.wb-btn.primary:hover{color:#fff;filter:brightness(1.04);}
+.wb-btn.primary:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(29,32,42,.36),0 3px 8px rgba(29,32,42,.24);}
+
+/* ---------- KPI 卡（设计稿：3px 顶部彩条 + 大数字 + 迷你折线）---------- */
+.wb-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
+@media(max-width:1080px){.wb-kpis{grid-template-columns:repeat(2,1fr);}}
+.wb-kpi{
+  position:relative;background:var(--tp-card);border:1px solid var(--tp-line);
+  border-radius:20px;padding:16px 20px 14px;overflow:hidden;
+  min-height:112px;
+  box-shadow:0 4px 12px rgba(29,32,42,.07);
+}
+/* 顶部彩条：设计稿为 3px、左右各内缩 16px 的圆头细条 */
+.wb-kpi::before{content:"";position:absolute;left:16px;right:16px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--tp-brand);}
+.wb-kpi.k2::before{background:#F15027;}
+.wb-kpi.k3::before{background:#8B75CD;}
+.wb-kpi.k4::before{background:#E98181;}
+.wb-kpi .k-t{font-size:12px;color:#555968;display:flex;align-items:center;gap:5px;font-weight:600;}
+.wb-kpi .k-t .kdot{width:7px;height:7px;border-radius:2px;background:var(--tp-brand);flex:0 0 auto;}
+.wb-kpi.k2 .k-t .kdot{background:#F15027;}
+.wb-kpi.k3 .k-t .kdot{background:#8B75CD;}
+.wb-kpi.k4 .k-t .kdot{background:#E98181;}
+.wb-kpi .k-v{font-size:32px;font-weight:800;margin:8px 0 4px;font-variant-numeric:tabular-nums;line-height:1.05;letter-spacing:-.5px;color:#1D202A;}
+.wb-kpi .k-v small{font-size:13px;font-weight:600;color:#555968;margin-left:3px;}
+.wb-kpi .k-s{font-size:11px;color:#555968;font-weight:600;}
+.wb-kpi .k-s .up{color:#1249FD;font-weight:600;}
+.wb-kpi .k-s .down{color:var(--tp-accent);font-weight:700;}
+.wb-kpi .k-spark{position:absolute;right:20px;top:52px;width:70px;height:38px;opacity:.95;}
+
+/* ---------- 主栅格 ---------- */
+.wb-grid{display:grid;grid-template-columns:minmax(0,1fr) 276px;gap:16px;align-items:stretch;}
+@media(max-width:1180px){.wb-grid{grid-template-columns:1fr;}}
+.wb-col{display:flex;flex-direction:column;gap:16px;min-width:0;}
+
+.wb-card{
+  background:var(--tp-card);border:1px solid var(--tp-line);border-radius:20px;
+  box-shadow:0 4px 12px rgba(29,32,42,.07);overflow:hidden;
+}
+.wb-card .hd{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 13px;border-bottom:1px solid var(--tp-line);
+}
+.wb-card .hd h2{margin:0;font-size:15px;font-weight:800;display:flex;align-items:center;gap:7px;color:#1D202A;}
+.wb-card .hd h2 i{
+  width:4px;height:14px;border-radius:2px;background:var(--tp-brand);display:inline-block;
+}
+/* 设计稿：卡片标题下方的 11px 灰副标题 */
+.wb-card>.sub{font-size:11px;color:#555968;margin-top:4px;line-height:1.5;}
+.wb-card .hd .tag{font-size:11px;color:var(--tp-muted);background:var(--tp-soft);padding:2px 8px;border-radius:999px;font-weight:600;}
+/* 设计稿：「实时协同动态」右侧是蓝色圆点 + 蓝色文字；「待处理提醒」是淡粉底红字 */
+.wb-card .hd .tag.live{background:transparent;color:#1249FD;font-size:10px;padding:0;display:inline-flex;align-items:center;gap:5px;}
+.wb-card .hd .tag.live .ldot{width:6px;height:6px;border-radius:3px;background:#1249FD;flex:0 0 auto;}
+.wb-card .hd .tag.alert{background:#FDF2F2;color:#E98181;font-size:10px;border-radius:10px;padding:3px 10px;}
+/* 设计稿表格卡右上角的筛选胶囊：纯白 + 双层投影 */
+.wb-card .hd .tag.pick{
+  background:var(--tp-card,#FFFFFF);color:#1D202A;font-size:11px;font-weight:700;
+  border-radius:999px;padding:6px 12px;border:1px solid var(--tp-line);
+  box-shadow:0 3px 1px rgba(29,32,42,.24),0 7px 10px rgba(29,32,42,.12);
+}
+/* 设计稿「下一页」是蓝色 3D 主按钮，「上一页」是白色次级按钮 */
+.wb-mini.next{
+  background:linear-gradient(180deg,var(--tp-brand) 0%,var(--tp-brand) 62%,
+             var(--tp-brand-d) 84%,var(--tp-accent,#C22B1E) 100%);
+  border:none;color:#fff;position:relative;
+  box-shadow:0 3px 1px rgba(29,32,42,.36),0 7px 10px rgba(29,32,42,.16);
+}
+.wb-mini.next::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  border:1px solid rgba(252,252,253,.55);
+}
+.wb-mini.next:not(:disabled):hover{color:#fff;border-color:transparent;filter:brightness(1.04);}
+.wb-card>.bd{padding:11px 13px;}
+/* 设计稿右侧栏 = 一张连续面板（276×572），内部三段用 1px 分隔线隔开 */
+.wb-side .wb-sec + .wb-sec{border-top:1px solid var(--tp-line);}
+.wb-side{display:flex;flex-direction:column;}
+.wb-side>.wb-sec{flex:0 0 auto;}
+.wb-side>.wb-sec:last-child{flex:1 1 auto;display:flex;flex-direction:column;}
+.wb-side>.wb-sec:last-child>.bd{flex:1 1 auto;display:flex;align-items:flex-end;}
+.wb-side>.wb-sec>.hd{border-bottom:none;padding:12px 13px 4px;}
+.wb-side>.wb-sec>.bd{padding:4px 13px 12px;}
+
+/* ---------- 计划执行表（设计稿：表头分隔线 #F1F2F4，偶数行斑马 #F1F2F4 / 奇数行 #FCFCFD）---------- */
+.wb-table{width:100%;border-collapse:collapse;font-size:12px;}
+.wb-table th{
+  text-align:left;font-weight:700;color:#555968;font-size:11px;
+  padding:8px 8px;border-bottom:1px solid #F1F2F4;white-space:nowrap;
+}
+.wb-table td{padding:13px 8px;border-bottom:1px solid #F1F2F4;vertical-align:middle;}
+.wb-table tbody tr:nth-child(even){background:#F1F2F4;}
+.wb-table tbody tr:nth-child(odd){background:#FCFCFD;}
+.wb-table tbody tr:hover{background:#EAF1FF;}
+.wb-table .mono{font-family:"SF Mono",Consolas,monospace;font-size:11px;color:#555968;white-space:nowrap;}
+.wb-table .b{font-weight:700;}
+.wb-table .num{font-variant-numeric:tabular-nums;white-space:nowrap;}
+.wb-table .mut{color:#666C7D;font-size:11px;}
+/* 吨位列：右对齐 + 加粗（设计稿） */
+.wb-table .ton{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-weight:800;font-size:12.5px;}
+/* 进度条（设计稿：轨道纯白 #FCFCFD，填充色跟随工序状态分色） */
+.wb-pg{display:flex;align-items:center;gap:7px;min-width:104px;}
+.wb-pg .track{flex:1;height:6px;border-radius:999px;background:#FCFCFD;overflow:hidden;}
+.wb-pg .fill{display:block;height:100%;border-radius:999px;background:var(--tp-brand);transition:width .3s;}
+.wb-pg .pct{font-size:10.5px;color:#555968;font-variant-numeric:tabular-nums;width:32px;text-align:right;font-weight:700;}
+/* 状态药丸徽章（设计稿六色系，逐像素取自设计稿） */
+.wb-st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;}
+.wb-st.s0{background:#FDF2F2;color:#E98181;}   /* 待核对 · 淡粉底 */
+.wb-st.s1{background:#FBF5E9;color:#D29630;}   /* 待装车 · 淡金底 */
+.wb-st.s2{background:#F5E8E5;color:#F15027;}   /* 运输中 · 淡暖底 */
+.wb-st.s3{background:#F1F2F4;color:#1249FD;}   /* 已发货/已签收 · 淡灰底 */
+.wb-st.cancel{background:#F1F2F4;color:#8E919A;text-decoration:line-through;}
+.wb-empty{padding:26px 10px;text-align:center;color:var(--tp-muted);font-size:12.5px;}
+.wb-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 13px;border-top:1px solid var(--tp-line);font-size:11.5px;color:var(--tp-muted);}
+.wb-foot .pg-btns{display:flex;gap:6px;}
+.wb-mini{border:1px solid var(--tp-line);background:var(--tp-card);color:var(--tp-txt);border-radius:8px;padding:5px 12px;font-size:11.5px;cursor:pointer;font-family:inherit;font-weight:600;}
+.wb-mini:disabled{opacity:.45;cursor:default;}
+/* 设计稿表格卡右上角：纯白 3D 胶囊（双层投影） */
+.wb-mini.pick{
+  border-radius:999px;padding:6px 13px;font-size:11px;font-weight:700;color:#1D202A;
+  border:1px solid var(--tp-line);
+  box-shadow:0 3px 1px rgba(29,32,42,.24),0 7px 10px rgba(29,32,42,.12);
+}
+.wb-mini.pick:not(:disabled):hover{color:var(--tp-brand);border-color:var(--tp-brand);}
+.wb-mini:not(:disabled):hover{border-color:var(--tp-brand);color:var(--tp-brand);}
+
+/* ---------- 协同动态（设计稿：最左 7px 实心圆点 + 贯穿竖线；
+   右侧第一行 = 时间戳(灰 #666C7D) + 彩色部门名(加粗)，第二行 = 灰色正文 #515563）---------- */
+.wb-feed{max-height:204px;overflow:auto;}
+.wb-feed .it{display:flex;gap:12px;padding:0 0 16px;position:relative;}
+.wb-feed .it:last-child{padding-bottom:2px;}
+/* 左列：圆点 + 竖线（设计稿竖线一直连到下一个圆点） */
+.wb-feed .rail{flex:0 0 7px;width:7px;position:relative;display:flex;justify-content:center;}
+.wb-feed .rail::before{content:"";position:absolute;top:11px;bottom:-16px;left:3px;width:1px;background:#F1F2F4;}
+.wb-feed .it:last-child .rail::before{display:none;}
+/* 设计稿节点：7×7 实心圆点 r=4（蓝 #1249FD / 橙 #F15027） */
+.wb-feed .rail .nd{position:relative;z-index:1;width:7px;height:7px;border-radius:4px;
+  background:#1249FD;margin-top:5px;}
+.wb-feed .rail .nd.ok{background:#1249FD;}
+.wb-feed .rail .nd.warn{background:#F15027;}
+.wb-feed .rail .nd.err{background:#8B74E7;}
+.wb-feed .txt{flex:1;min-width:0;}
+.wb-feed .t1{display:flex;align-items:center;gap:10px;line-height:1.3;}
+/* 设计稿时间戳是一列固定宽度的灰字 */
+.wb-feed .tclock{flex:0 0 42px;font-size:11px;font-weight:700;color:#666C7D;
+  font-variant-numeric:tabular-nums;letter-spacing:0;}
+/* 设计稿：部门名是纯彩色加粗文字，不是药丸标签 */
+.wb-feed .t1 .tag{
+  padding:0;background:none;border-radius:0;font-size:11px;font-weight:800;letter-spacing:0;
+  color:#1249FD;white-space:nowrap;
+}
+.wb-feed .t1 .tag.ok{color:#1249FD;}
+.wb-feed .t1 .tag.warn{color:#F15027;}
+.wb-feed .t1 .tag.err{color:#8B74E7;}
+.wb-feed .t2{font-size:11px;color:#515563;line-height:1.5;margin-top:5px;}
+
+/* ---------- 待处理提醒（设计稿：淡色底卡 + 左侧 3px 彩条 + 彩色「去处理 ›」）---------- */
+#wbAlerts{max-height:214px;overflow:auto;}
+.wb-alert{
+  position:relative;display:flex;gap:9px;padding:12px 13px 12px 14px;border-radius:14px;
+  background:#FCF7EE;border:1px solid transparent;margin-bottom:8px;align-items:flex-start;
+  transition:.15s;
+}
+.wb-alert:last-child{margin-bottom:0;}
+.wb-alert::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 2px 2px 0;background:#D2952E;}
+.wb-alert.err{background:#FDF4F4;}
+.wb-alert.err::before{background:#E98181;}
+/* 取消类（无 err）也走淡粉底 */
+.wb-alert:not(.err):not(.warn){background:#FDF4F4;}
+.wb-alert:not(.err):not(.warn)::before{background:#E98181;}
+.wb-alert.warn{background:#FCF7EE;}
+.wb-alert.warn::before{background:#D2952E;}
+.wb-alert:hover{filter:brightness(.985);transform:translateY(-1px);box-shadow:0 4px 12px rgba(29,32,42,.08);}
+.wb-alert .ic{
+  width:22px;height:22px;border-radius:6px;flex:0 0 auto;font-size:12px;line-height:22px;text-align:center;
+  background:#FDF2F2;color:#D2952E;
+}
+.wb-alert.err .ic{background:#FDF2F2;color:#E98181;}
+.wb-alert .tx{flex:1;min-width:0;}
+.wb-alert .tx b{display:block;font-size:12px;font-weight:700;margin-bottom:2px;line-height:1.4;color:#1D202A;}
+.wb-alert .tx span{font-size:10px;color:#555968;line-height:1.55;display:block;}
+.wb-alert .go{
+  flex:0 0 auto;font-size:10px;font-weight:700;color:#D2952E;
+  cursor:pointer;white-space:nowrap;align-self:center;padding:2px 4px;border-radius:5px;transition:.15s;
+}
+.wb-alert.err .go{color:#E98181;}
+.wb-alert .go:hover{background:rgba(255,255,255,.6);}
+
+/* ---------- 趋势图 + 右侧指标块（设计稿）---------- */
+.wb-chart-bd{display:flex;gap:16px;align-items:stretch;}
+.wb-chart-wrap{flex:1 1 auto;min-width:0;}
+.wb-chart{width:100%;height:88px;display:block;}
+/* 设计稿趋势卡：标题 + 周累计副标题在卡头（无分隔线），图表与右侧指标块并排 */
+.wb-trend>.hd{border-bottom:none;padding:4px 13px 2px;align-items:flex-start;}
+.wb-trend>.hd>div{min-width:0;}
+.wb-trend>.hd h2{align-items:center;}
+.wb-trend>.hd .sub{margin-top:2px;font-size:11px;color:#555968;}
+.wb-trend>.bd{padding:2px 13px 7px;}
+@media(max-width:900px){.wb-chart-bd{flex-direction:column;}}
+
+/* ---------- 达成率（设计稿：无边框，1px 竖分隔线分隔，标签在上数值在下）---------- */
+.wb-rates{flex:0 0 196px;display:grid;grid-template-columns:1fr;gap:0;align-content:start;
+  border-left:1px solid #F1F2F4;padding-left:18px;}
+.wb-rate{
+  background:none;border:none;border-radius:0;padding:0;
+}
+.wb-rate+.wb-rate{padding-top:4px;border-top:1px solid #F1F2F4;}
+.wb-rate:last-child{padding-bottom:0;}
+/* 设计稿：标签 11px #555968 在上，数值在下；第一块 32px 蓝、第二块 24px 深色、第三块标签与数值同行 */
+.wb-rate .rl{font-size:11px;color:#555968;margin:0 0 1px;line-height:1.2;font-weight:400;}
+.wb-rate .rl b{color:#555968;font-weight:400;}
+.wb-rate .rv{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:#1249FD;line-height:1.1;letter-spacing:-.4px;}
+.wb-rate .rv.big{font-size:24px;letter-spacing:-.5px;}
+.wb-rate .rv.deep{color:#1D202A;}
+.wb-rate.inline{display:flex;align-items:baseline;gap:6px;padding-top:4px;}
+.wb-rate.inline .rl{font-size:12px;margin:0;}
+.wb-rate.inline .rv.sm{font-size:12px;font-weight:700;color:#1D202A;letter-spacing:0;}
+
+/* 加载态 */
+.wb-loading{padding:40px;text-align:center;color:var(--tp-muted);font-size:13px;}
+</style>
+  <!-- 节日/节气皮肤：与全站其它业务页一致（只做装饰层，不覆盖业务 CSS 变量） -->
+  <script src="festival-skin.js?v=20261106a&h=9807f63f" defer></script>
+</head>
+<body>
+<div class="wb-loading" id="wbLoading">正在读取真实发货数据…</div>
+
+<div id="wbRoot" style="display:none;">
+  <!-- 页头 -->
+  <div class="wb-head">
+    <div>
+      <h1>发货协作总览</h1>
+      <div class="sub" id="wbSub">正在统计…</div>
+    </div>
+    <div class="wb-acts">
+      <button class="wb-btn" id="wbExport" type="button" style="width:128px;">导出 Excel</button>
+      <button class="wb-btn primary" id="wbNew" type="button" style="width:156px;">+ 新建发货计划</button>
+    </div>
+  </div>
+
+  <!-- KPI -->
+  <div class="wb-kpis" id="wbKpis"></div>
+
+  <!-- 主栅格 -->
+  <div class="wb-grid">
+    <!-- 左：执行表 + 趋势 -->
+    <div class="wb-col">
+      <div class="wb-card">
+        <div class="hd">
+          <h2><i></i>今日发货计划执行</h2>
+          <button class="wb-mini pick" id="wbAllBtn" type="button">今日计划 ▾</button>
+        </div>
+        <div style="overflow:auto;">
+          <table class="wb-table">
+            <thead>
+              <tr>
+                <th>单号</th><th>客户</th><th>产品型号</th><th>吨位</th>
+                <th>发运点</th><th>签到 · 经办人</th><th>进度</th><th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="wbTbody"></tbody>
+          </table>
+        </div>
+        <div class="wb-foot">
+          <span id="wbCount">—</span>
+          <div class="pg-btns">
+            <button class="wb-mini" id="wbPrev" type="button">上一页</button>
+            <button class="wb-mini next" id="wbNext" type="button">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="wb-card wb-trend">
+        <div class="hd">
+          <div>
+            <h2><i></i>近 7 日发货吨位趋势</h2>
+            <div class="sub" id="wbChartNote">周累计 —</div>
+          </div>
+        </div>
+        <div class="bd wb-chart-bd">
+          <div class="wb-chart-wrap">
+            <svg class="wb-chart" id="wbChart" viewBox="0 0 700 96" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="wb-rates">
+            <div class="wb-rate"><div class="rl">提货准时率</div><div class="rv big" id="wbRate1">—</div></div>
+            <div class="wb-rate"><div class="rl">平均装车时长</div><div class="rv deep" id="wbRate2">—</div></div>
+            <div class="wb-rate inline"><span class="rl" id="wbRate3b">签到率</span><span class="rv sm" id="wbRate3">—</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：设计稿是一张连续面板（276×572），三段用 1px 分隔线隔开 -->
+    <div class="wb-col">
+      <div class="wb-card wb-side">
+        <div class="wb-sec">
+          <div class="hd">
+            <h2><i></i>实时协同动态</h2>
+            <span class="tag live" id="wbFeedTag"><span class="ldot"></span>—</span>
+          </div>
+          <div class="bd"><div class="wb-feed" id="wbFeed"></div></div>
+        </div>
+
+        <div class="wb-sec">
+          <div class="hd">
+            <h2><i></i>待处理提醒</h2>
+            <span class="tag alert" id="wbAlertTag">0 项</span>
+          </div>
+          <div class="bd" id="wbAlerts"></div>
+        </div>
+
+        <div class="wb-sec">
+          <div class="bd" style="padding:10px 13px 12px;">
+            <button class="wb-btn primary" id="wbBigScreen" type="button" style="width:100%;">打开内部物流大屏  &gt;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="scan-lib.js?v=20261216c&h=2cdadfd9"></script>
+<script src="theme-palette.js?v=20261222f&h=967d6c9e"></script>
+<script>
+(function () {
+  'use strict';
+
+  var LS_REC = 'shipping_plans_v1';
+  var LS_PROG = 'shipping_progress_v1';
+  var PAGE_SIZE = 6;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+  function ymd(d) {
+    function p(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function todayYmd() { return ymd(new Date()); }
+  function shiftYmd(s, n) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return '';
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    d.setDate(d.getDate() + n);
+    return ymd(d);
+  }
+  function fmtHM(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    function p(n) { return String(n).padStart(2, '0'); }
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtRel(ts) {
+    if (!ts) return '';
+    var diff = Date.now() - ts;
+    if (diff < 0) diff = 0;
+    var m = Math.floor(diff / 60000);
+    if (m < 1) return '刚刚';
+    if (m < 60) return m + ' 分钟前';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时前';
+    return Math.floor(h / 24) + ' 天前';
+  }
+  function load(k, def) {
+    try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v; }
+    catch (e) { return def; }
+  }
+
+  var state = { rows: [], prog: {}, recs: [], page: 0, allOpen: false, scope: 'today' };
+
+  /* ---------- 取真实数据：行组装复用 scan-lib，与内部大屏同一口径 ---------- */
+  function collect() {
+    state.recs = load(LS_REC, []) || [];
+    state.prog = load(LS_PROG, {}) || {};
+    var lib = window.ScanLib;
+    if (!lib || !lib.boardRows) { state.rows = []; return; }
+    try {
+      state.rows = lib.boardRows(state.recs, state.prog, { includeYesterday: true }) || [];
+    } catch (e) { state.rows = []; }
+  }
+
+  /* ---------- KPI ---------- */
+  function kpis() {
+    var today = todayYmd();
+    var yest = shiftYmd(today, -1);
+    var tonToday = 0, tonYest = 0, pending = 0, onRoad = 0, abnormal = 0, done = 0, total = 0, tonPending = 0;
+    state.rows.forEach(function (r) {
+      var d = r.shipdate;
+      if (d === today) {
+        tonToday += r.ton || 0;
+        total++;
+        if (r.done) done++;
+        else { pending++; tonPending += r.ton || 0; }
+        if (r.car) onRoad++;
+        if (r.cx) abnormal++;
+      } else if (d === yest) {
+        tonYest += r.ton || 0;
+      }
+      /* 超期未发完 = 昨天及更早、还没走完的货 */
+      if (d && d < today && !r.done) abnormal++;
+    });
+    var pct = tonYest > 0 ? Math.round((tonToday - tonYest) / tonYest * 1000) / 10 : 0;
+    return {
+      tonToday: tonToday, tonYest: tonYest, pct: pct,
+      tonPending: Math.round(tonPending * 10) / 10,
+      pending: pending, onRoad: onRoad, abnormal: abnormal,
+      done: done, total: total,
+      carArrived: state.rows.filter(function (r) { return r.shipdate === today && r.car; }).length
+    };
+  }
+
+  function sparkline(vals, color) {
+    if (!vals || vals.length < 2) return '';
+    var w = 74, h = 30, mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+    var rg = (mx - mn) || 1;
+    var pts = vals.map(function (v, i) {
+      var x = (i / (vals.length - 1)) * (w - 4) + 2;
+      var y = h - 3 - ((v - mn) / rg) * (h - 8);
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    });
+    return '<svg class="k-spark" viewBox="0 0 ' + w + ' ' + h + '">' +
+      '<polyline points="' + pts.join(' ') + '" fill="none" stroke="' + color + '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<circle cx="' + pts[pts.length - 1].split(',')[0] + '" cy="' + pts[pts.length - 1].split(',')[1] + '" r="2.4" fill="' + color + '"/>' +
+      '</svg>';
+  }
+
+  function renderKpis() {
+    var k = kpis();
+    var daily = dailyTons(7);
+    var html = '';
+    html += '<div class="wb-kpi"><div class="k-t"><i class="kdot"></i>今日发货吨位</div>' +
+      '<div class="k-v">' + k.tonToday.toFixed(1) + '<small>吨</small></div>' +
+      '<div class="k-s">' + (k.pct === 0 ? '较昨日持平' :
+        (k.pct > 0 ? '<span class="up">↑ ' + k.pct + '%</span> 较昨日' : '<span class="down">↓ ' + Math.abs(k.pct) + '%</span> 较昨日')) + '</div>' +
+      sparkline(daily.map(function (d) { return d.ton; }), 'var(--tp-brand)') + '</div>';
+
+    html += '<div class="wb-kpi k2"><div class="k-t"><i class="kdot"></i>待发计划</div>' +
+      '<div class="k-v">' + k.pending + '<small>单</small></div>' +
+      '<div class="k-s">今日共 ' + k.total + ' 单，已完成 ' + k.done + ' 单</div></div>';
+
+    html += '<div class="wb-kpi k3"><div class="k-t"><i class="kdot"></i>在途车辆</div>' +
+      '<div class="k-v">' + k.onRoad + '<small>台</small></div>' +
+      '<div class="k-s">已签到 <b>' + k.carArrived + '</b> 台</div></div>';
+
+    html += '<div class="wb-kpi k4"><div class="k-t"><i class="kdot"></i>协同异常</div>' +
+      '<div class="k-v">' + k.abnormal + '<small>项</small></div>' +
+      '<div class="k-s">' + (k.abnormal > 0 ? '需发货员介入' : '全部正常') + '</div></div>';
+    document.getElementById('wbKpis').innerHTML = html;
+  }
+
+  /* ---------- 近 N 日吨位（真实发布记录聚合） ---------- */
+  function dailyTons(n) {
+    var today = todayYmd();
+    var out = [];
+    for (var i = n - 1; i >= 0; i--) {
+      var d = shiftYmd(today, -i);
+      out.push({ date: d, ton: 0, n: 0 });
+    }
+    var idx = {};
+    out.forEach(function (o) { idx[o.date] = o; });
+    (state.recs || []).forEach(function (rec) {
+      ((rec && rec.rows) || []).forEach(function (r) {
+        var d = String(r.shipdate || '').slice(0, 10);
+        if (idx[d]) {
+          idx[d].ton += (parseFloat(r.ton) || 0) + (parseFloat(r.cwt) || 0);
+          idx[d].n++;
+        }
+      });
+    });
+    out.forEach(function (o) { o.ton = Math.round(o.ton * 10) / 10; });
+    return out;
+  }
+
+  /* ---------- 执行表 ---------- */
+  function tableRows() {
+    var today = todayYmd();
+    var list = state.rows.filter(function (r) { return r.shipdate === today; });
+    if (state.scope === 'all') {
+      list = state.rows.slice();
+    }
+    return list;
+  }
+
+  /* 工序 → 设计稿六态配色（逐像素取自 Ardot 设计稿 12 号方案）
+     设计稿六态：待核对(淡粉底 #FDF2F2 / #E98181)、待装车(淡金底 #FBF5E9 / #D29630)、
+                 装车中(淡灰底 #F1F2F4 / #1249FD)、运输中(淡暖底 #F5E8E5 / #F15027)、
+                 已发货·已签收(淡灰底 #F1F2F4 / #1249FD)
+     真实系统是「4 道工序 + 车签到与否」这一个物流维度，按语义落到同一套六色：
+       货待确认            → 待核对   粉
+       货好（货备好待装）  → 待装车   金
+       装货中 + 车已签到   → 装车中   蓝
+       装货中 + 车未签到   → 运输中   橙
+       已完成              → 已发货   蓝
+     进度条填充色与药丸同色（设计稿每一行的条色都跟状态色一致）。 */
+  var STEP_CLS = ['s0', 's1', 's2', 's3'];
+  var STEP_BAR = ['#E98181', '#D29630', '#F15027', '#1249FD'];
+
+  /* 该行落在设计稿六态里的哪一态 → 返回 0..3（药丸类名 + 进度条色同源） */
+  function stepIdx(r) {
+    var s = Math.min(3, r.s || 0);
+    if (s === 0) return 0;                 /* 货待确认 → 待核对（粉） */
+    if (s === 1) return 1;                 /* 货好 → 待装车（金） */
+    if (s === 3) return 3;                 /* 已完成 → 已发货（蓝） */
+    return r.car ? 3 : 2;                  /* 装货中：车已到=装车中(蓝) / 车未到=运输中(橙) */
+  }
+
+  function statusCell(r) {
+    if (r.cx) return '<span class="wb-st cancel">已取消</span>';
+    var idx = stepIdx(r);
+    var s = Math.min(3, r.s || 0);
+    var cls = STEP_CLS[idx];
+    var nm = statusName(r);
+    if (s === 3) return '<span class="wb-st ' + cls + '">' + nm + '</span>';
+    if (s === 2) return '<span class="wb-st ' + cls + '">' + nm + (r.car ? ' · 车已到' : ' · 在途') + '</span>';
+    return '<span class="wb-st ' + cls + '">' + nm + (r.car ? ' · 车已到' : '') + '</span>';
+  }
+
+  function renderTable() {
+    var list = tableRows();
+    var tbody = document.getElementById('wbTbody');
+    var pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    if (state.page >= pages) state.page = pages - 1;
+    var slice = list.slice(state.page * PAGE_SIZE, state.page * PAGE_SIZE + PAGE_SIZE);
+
+    if (!slice.length) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="wb-empty">今天还没有发布新的发货计划<br>' +
+        '<span style="font-size:11px;">去「发货计划」发布一单，或点右上角「+ 新建发货计划」</span></div></td></tr>';
+    } else {
+      var html = '';
+      slice.forEach(function (r) {
+        var st = Math.min(3, r.s || 0);
+        var pct = Math.round(st / 3 * 100);
+        /* 进度条填充色跟随该行所在的设计稿状态色（粉/金/橙/蓝） */
+        var fill = STEP_BAR[stepIdx(r)];
+        var models = (r.models && r.models.length) ? r.models.join(' / ') : '—';
+        /* 签到·经办人：系统没有车牌字段，用「签到状态 + 时间 + 经办人」如实呈现，不编造车牌号 */
+        var car = r.cx ? '—' : (r.car ? '已签到' + (r.ct ? ' ' + fmtHM(r.ct) : '') : '未签到');
+        var drv = r.by ? r.by : '—';
+        html += '<tr>' +
+          '<td class="mono">' + esc(r.no || '—') + '</td>' +
+          '<td class="b">' + esc(r.customer) + '</td>' +
+          '<td class="mut">' + esc(models) + '</td>' +
+          '<td class="ton">' + (r.ton ? r.ton.toFixed(1) : '—') + '</td>' +
+          '<td class="mut">' + esc(r.logistics || '—') + '</td>' +
+          '<td>' + esc(car) + '<span class="mut"> · ' + esc(drv) + '</span></td>' +
+          '<td><span class="wb-pg"><span class="track"><i class="fill" style="width:' + pct + '%;background:' + fill + '"></i></span>' +
+          '<span class="pct">' + pct + '%</span></span></td>' +
+          '<td>' + statusCell(r) + '</td>' +
+          '</tr>';
+      });
+      tbody.innerHTML = html;
+    }
+    /* 设计稿表脚：「显示 1-6 条 / 共 18 条」 */
+    var from = list.length ? state.page * PAGE_SIZE + 1 : 0;
+    var to = state.page * PAGE_SIZE + slice.length;
+    document.getElementById('wbCount').textContent =
+      '显示 ' + from + '-' + to + ' 条 / 共 ' + list.length + ' 条';
+    document.getElementById('wbPrev').disabled = state.page <= 0;
+    document.getElementById('wbNext').disabled = state.page >= pages - 1;
+    var allBtn = document.getElementById('wbAllBtn');
+    if (allBtn) allBtn.textContent = state.scope === 'all' ? '全部计划 ▾' : '今日计划 ▾';
+  }
+
+  /* ---------- 协同动态（真实进度事件流 · 设计稿时间线样式）---------- */
+  function renderFeed() {
+    var evs = [];
+    state.rows.forEach(function (r) {
+      if (r.t) evs.push({ ts: r.t, cls: r.done ? 'ok' : '', tag: statusName(r),
+        t2: r.customer + ' · ' + (r.by ? r.by + ' 推进至' + statusName(r) : '工序更新') });
+      if (r.ct) evs.push({ ts: r.ct, cls: 'ok', tag: '车辆已到',
+        t2: r.customer + ' · ' + (r.by ? r.by : '司机') + ' 已签到' + (r.logistics ? ' · ' + r.logistics : '') });
+      if (r.bzt) evs.push({ ts: r.bzt, cls: 'warn', tag: '质保书',
+        t2: r.customer + ' · ' + (r.bzb || '计划员') + ' 已备好质保书' });
+    });
+    evs.sort(function (a, b) { return b.ts - a.ts; });
+    evs = evs.slice(0, 20);
+    var box = document.getElementById('wbFeed');
+    if (!evs.length) {
+      box.innerHTML = '<div class="wb-empty" style="padding:18px 6px;">今天还没有进度更新<br><span style="font-size:11px;">司机签到、工序推进后会实时出现在这里</span></div>';
+    } else {
+      box.innerHTML = evs.map(function (e) {
+        /* 设计稿：最左圆点+竖线；右侧第一行 = 时间戳 + 彩色部门名，第二行 = 灰色正文 */
+        return '<div class="it">' +
+          '<span class="rail"><i class="nd ' + e.cls + '"></i></span>' +
+          '<span class="txt">' +
+          '<span class="t1"><span class="tclock">' + esc(fmtHM(e.ts)) + '</span>' +
+          '<span class="tag ' + e.cls + '">' + esc(e.tag) + '</span></span>' +
+          '<span class="t2">' + esc(e.t2) + '</span>' +
+          '</span></div>';
+      }).join('');
+    }
+    document.getElementById('wbFeedTag').innerHTML = '<span class="ldot"></span>' + evs.length + ' 条动态';
+  }
+  function statusName(r) {
+    var s = Math.min(3, r.s || 0);
+    var lib = window.ScanLib;
+    return (lib && lib.STEP_NAME) ? lib.STEP_NAME[s] : ['货待确认', '货好', '装货中', '已完成'][s];
+  }
+
+  /* ---------- 待处理提醒（真实异常） ---------- */
+  function renderAlerts() {
+    var today = todayYmd();
+    var list = [];
+    state.rows.forEach(function (r) {
+      if (r.cx) { list.push({ ic: '✕', cls: '', t: r.customer + ' 该趟车已取消', s: (r.no ? r.no + ' · ' : '') + '需确认是否重新安排', go: '发货计划系统.html' }); return; }
+      if (r.shipdate && r.shipdate < today && !r.done) {
+        list.push({ ic: '!', cls: 'warn', t: r.customer + ' 已超期未发完', s: (r.no ? r.no + ' · ' : '') + '计划日期 ' + r.shipdate + '，当前进度 ' + statusName(r), go: '发货计划系统.html' });
+      }
+      if ((r.s || 0) >= 1 && !(r.car) && (r.s || 0) < 3) {
+        list.push({ ic: '🚚', cls: 'warn', t: r.customer + ' 车未签到', s: (r.no ? r.no + ' · ' : '') + '工序已到「' + statusName(r) + '」，等待司机到场', go: '物流大屏.html' });
+      }
+      if ((r.s || 0) === 3 && !(r.car)) {
+        list.push({ ic: '🚚', cls: 'err', t: r.customer + ' 已完成但车未到', s: (r.no ? r.no + ' · ' : '') + '状态自相矛盾，请核实', go: '物流大屏.html' });
+      }
+    });
+    var box = document.getElementById('wbAlerts');
+    if (!list.length) {
+      box.innerHTML = '<div class="wb-empty" style="padding:16px 6px;">没有待处理事项<br><span style="font-size:11px;">超期、取消、车未签到会自动列到这里</span></div>';
+    } else {
+      box.innerHTML = list.slice(0, 8).map(function (a) {
+        /* 设计稿文案：「去处理  >」 */
+        return '<div class="wb-alert ' + a.cls + '"><span class="ic">' + a.ic + '</span>' +
+          '<span class="tx"><b>' + esc(a.t) + '</b><span>' + esc(a.s) + '</span></span>' +
+          '<span class="go" data-go="' + esc(a.go) + '">去处理  &gt;</span></div>';
+      }).join('');
+      /* 点「查看 ›」跳到对应真实页面（外壳有 PMShell.switchTo 就走外壳，否则直接开新页） */
+      box.addEventListener('click', function (e) {
+        var g = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
+        if (!g) return;
+        var pg = g.getAttribute('data-go');
+        if (window.PMShell && window.PMShell.switchTo) { try { window.PMShell.switchTo(pg); } catch (err) { location.href = pg; } }
+        else location.href = pg;
+      });
+    }
+    document.getElementById('wbAlertTag').textContent = list.length + ' 项';
+  }
+
+  /* ---------- 趋势图 ---------- */
+  function renderChart() {
+    var daily = dailyTons(7);
+    var svg = document.getElementById('wbChart');
+    var W = 700, H = 96, PL = 10, PR = 12, PT = 8, PB = 18;
+    var iw = W - PL - PR, ih = H - PT - PB;
+    var max = Math.max.apply(null, daily.map(function (d) { return d.ton; }));
+    if (max <= 0) max = 1;
+    var stepX = daily.length > 1 ? iw / (daily.length - 1) : iw;
+    var pts = daily.map(function (d, i) {
+      var x = PL + i * stepX;
+      var y = PT + ih - (d.ton / max) * ih;
+      return { x: x, y: y, d: d };
+    });
+    var line = pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' ');
+    var area = line + ' ' + pts[pts.length - 1].x.toFixed(1) + ',' + (PT + ih) + ' ' + pts[0].x.toFixed(1) + ',' + (PT + ih);
+
+    var g = '';
+    /* 设计稿：只有淡灰水平网格线，**没有 Y 轴数字刻度** */
+    for (var i = 0; i <= 3; i++) {
+      var y = PT + ih - (ih / 3) * i;
+      g += '<line x1="' + PL + '" y1="' + y.toFixed(1) + '" x2="' + (W - PR) + '" y2="' + y.toFixed(1) +
+        '" stroke="#F1F2F4" stroke-width="1"/>';
+    }
+    /* 面积渐变：设计稿 #1249FD 30% → 透明 */
+    g += '<defs><linearGradient id="wbGrad" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="#1249FD" stop-opacity="0.30"/>' +
+      '<stop offset="1" stop-color="#1249FD" stop-opacity="0"/></linearGradient></defs>';
+    g += '<polygon points="' + area + '" fill="url(#wbGrad)"/>';
+    g += '<polyline points="' + line + '" fill="none" stroke="#1249FD" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    /* 设计稿：只在末端画一个 9px 蓝点 + 白描边环；中间不画点 */
+    var last = pts[pts.length - 1];
+    g += '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="4.5" fill="#1249FD" stroke="#FCFCFD" stroke-width="2"/>';
+    /* X 轴标签：设计稿格式 MM/DD，最右一天写「今日」 */
+    pts.forEach(function (p, idx) {
+      var md = (idx === pts.length - 1) ? '今日' : p.d.date.slice(5).replace('-', '/');
+      g += '<text x="' + p.x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" font-weight="600" fill="#666C7D">' + md + '</text>';
+    });
+    svg.innerHTML = g;
+    var sum = daily.reduce(function (a, b) { return a + b.ton; }, 0);
+    var today2 = todayYmd(), planT = 0, doneT = 0;
+    state.rows.forEach(function (r) {
+      if (r.shipdate !== today2) return;
+      planT += r.ton || 0;
+      if (r.done) doneT += r.ton || 0;
+    });
+    document.getElementById('wbChartNote').textContent =
+      '周累计 ' + Math.round(sum * 10) / 10 + ' t · 今日已发 ' +
+      Math.round(doneT * 10) / 10 + ' / ' + Math.round(planT * 10) / 10 + ' 吨';
+  }
+
+  /* ---------- 达成率 ---------- */
+  function renderRates() {
+    var today = todayYmd();
+    var planTon = 0, doneTon = 0, waits = [];
+    state.rows.forEach(function (r) {
+      if (r.shipdate !== today) return;
+      planTon += r.ton || 0;
+      if (r.done) doneTon += r.ton || 0;
+      /* 装车等待 = 车签到时间 → 工序推进时间（真实时间戳差） */
+      if (r.car && r.ct && r.t && r.t > r.ct) waits.push((r.t - r.ct) / 60000);
+    });
+    /* 设计稿第一块是「提货准时率 98.2%」——真实口径：
+       已完成趟次中，实际完成日期 ≤ 计划发货日期的占比 */
+    var onTime = 0, doneCnt = 0;
+    state.rows.forEach(function (r) {
+      if (!r.done) return;
+      doneCnt++;
+      var dd = r.t ? ymd(new Date(r.t)) : '';
+      if (dd && r.shipdate && dd <= r.shipdate) onTime++;
+    });
+    document.getElementById('wbRate1').textContent =
+      doneCnt ? (Math.round(onTime / doneCnt * 1000) / 10) + '%' : '—';
+    var noteEl = document.getElementById('wbRate1b');
+    if (noteEl) noteEl.textContent = Math.round(doneTon * 10) / 10 + ' / ' + Math.round(planTon * 10) / 10 + ' 吨';
+    var avg = waits.length ? Math.round(waits.reduce(function (a, b) { return a + b; }, 0) / waits.length) : 0;
+    document.getElementById('wbRate2').textContent = avg ? avg + ' min' : '—';
+    var note2 = document.getElementById('wbRate2b');
+    if (note2) note2.textContent = waits.length ? waits.length + ' 趟已签到' : '暂无签到记录';
+    /* 第三块：车辆签到情况（设计稿是「12/14」这种分数写法） */
+    var carOk = 0, carAll = 0;
+    state.rows.forEach(function (r) {
+      if (r.shipdate !== today) return;
+      carAll++;
+      if (r.car) carOk++;
+    });
+    document.getElementById('wbRate3').textContent = carAll ? (carOk + ' / ' + carAll) : '—';
+    document.getElementById('wbRate3b').textContent = '签到率';
+  }
+
+  /* ---------- 导出 Excel（真实数据 → CSV，Excel 可直接打开） ---------- */
+  function csvCell(v) {
+    v = String(v == null ? '' : v);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+  function exportExcel() {
+    var list = tableRows();
+    if (!list.length) { alert('今天没有可导出的计划'); return; }
+    var head = ['单号', '客户', '产品型号', '吨位', '发运点', '车辆状态', '经办人', '进度', '状态', '发货日期'];
+    var lines = [head.join(',')];
+    list.forEach(function (r) {
+      lines.push([
+        r.no || '', r.customer || '',
+        (r.models || []).join(' / '),
+        r.ton ? r.ton.toFixed(1) : '',
+        r.logistics || '',
+        r.cx ? '已取消' : (r.car ? '已签到' : '未签到'),
+        r.by || '',
+        Math.round(Math.min(3, r.s || 0) / 3 * 100) + '%',
+        statusName(r),
+        r.shipdate || ''
+      ].map(csvCell).join(','));
+    });
+    var blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '发货计划执行_' + todayYmd() + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+
+  /* ---------- 跳转（能通过外壳就切标签，否则直接开页） ---------- */
+  function go(page) {
+    try {
+      if (window.parent && window.parent !== window && typeof window.parent.switchTo === 'function') {
+        window.parent.switchTo(page); return;
+      }
+    } catch (e) {}
+    location.href = page;
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render() {
+    collect();
+    var k = kpis();
+    /* 设计稿副标题原文 + 真实统计（数字必须是吨位，不能拿单数冒充 —— 见 test_workbench_20261222） */
+    document.getElementById('wbSub').innerHTML =
+      '实时掌握每日发货计划、车辆在途与跨部门协同状态 · 共 <b>' + state.rows.length + '</b> 单 · ' +
+      '<b>' + (state.rows.length - k.abnormal) + '</b> 起执行中 · ' +
+      '<b>' + k.abnormal + '</b> 起超期 · <b>' + k.tonPending + '</b> 吨待发';
+    renderKpis(); renderTable(); renderFeed(); renderAlerts(); renderChart(); renderRates();
+  }
+
+  function boot() {
+    document.getElementById('wbLoading').style.display = 'none';
+    document.getElementById('wbRoot').style.display = '';
+    render();
+    /* 数据变了（云端同步落地 / 别的页面改了）就跟着刷新 */
+    window.addEventListener('storage', function (e) {
+      if (!e) return;
+      if (e.key === LS_REC || e.key === LS_PROG) render();
+    });
+    window.addEventListener('focus', render);
+    setInterval(render, 60000);
+  }
+
+  document.getElementById('wbExport').onclick = exportExcel;
+  document.getElementById('wbNew').onclick = function () { go('发货计划系统.html'); };
+  document.getElementById('wbBigScreen').onclick = function () { go('物流大屏.html'); };
+  document.getElementById('wbPrev').onclick = function () { if (state.page > 0) { state.page--; renderTable(); } };
+  document.getElementById('wbNext').onclick = function () { state.page++; renderTable(); };
+  document.getElementById('wbAllBtn').onclick = function () {
+    state.scope = state.scope === 'all' ? 'today' : 'all';
+    state.page = 0;
+    this.textContent = state.scope === 'all' ? '全部计划 ▾' : '今日计划 ▾';
+    renderTable();
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>
