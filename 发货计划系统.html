@@ -534,9 +534,11 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* 表头冻结：吸附在「顶栏 + 工具栏」下方（--head-top 由 JS 动态计算） */
 
-  /* z-index:100 + 独立合成层：表头永远盖在行内浮层（含 .copy-code z-index:30）之上，滚动时内容绝不穿过表头 */
+  /* ★ 表头物理隔离：thead 整体成层 + th z-index:150 + 底部分隔阴影，行内浮层一律压到 z-index:5 以下，滚动绝不穿透 */
 
-  .tbl thead th{background:#4472c4;color:#fff;font-weight:800;padding:5px 3px;text-align:center;border:1px solid #000;white-space:normal;line-height:1.15;vertical-align:middle;position:sticky;top:var(--head-top,0px);z-index:100;font-size:11.5px;letter-spacing:0;}
+  .tbl thead{position:relative;z-index:150;}
+  .tbl thead th{background:#4472c4;color:#fff;font-weight:800;padding:5px 3px;text-align:center;border:1px solid #000;white-space:normal;line-height:1.15;vertical-align:middle;position:sticky;top:var(--head-top,0px);z-index:150;font-size:11.5px;letter-spacing:0;box-shadow:0 2px 4px rgba(15,23,42,.18);}
+  .tbl tbody .copy-code,.tbl tbody .ins-x,.tbl tbody .del-x,.tbl tbody .fold-btn{z-index:5!important;}
 
   .tbl thead th .req{color:#ffd24d;font-weight:800;margin-left:1px;}  /* 必填项红/黄星号标记 */
 
