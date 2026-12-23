@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  var VER = '20261222a';
+  var VER = '20261223b';
   var KEY = 'theme_palette_v1';
   var DEFAULT_ID = '12';
   var STYLE_ID = 'theme-palette-vars';
@@ -79,16 +79,23 @@
     var s = ':root{';
     /* 全站语义变量 */
     s += '--tp-bg:' + bg + ';--tp-card:' + cd + ';--tp-line:' + ln + ';--tp-txt:' + tx + ';--tp-muted:' + mu + ';--tp-brand:' + b + ';--tp-brand-d:' + bd + ';--tp-soft:' + sf + ';--tp-accent:' + ac + ';';
-    /* 外壳页与浅色业务页 */
-    s += '--bg:' + bg + ';--brand:' + b + ';--brand-d:' + bd + ';--line:' + lnG + ';--txt:' + tx + ';--muted:' + mu + ';--soft:' + sf + ';';
-    s += '--blue:' + b + ';--blue-d:' + bd + ';--ac:' + b + ';--cyan:' + ac + ';';
-    /* 发货计划系统 / viewer / 扫码等页的专属变量 */
-    s += '--bg-2:' + sf + ';--bg-3:' + bg + ';--line-2:' + lnG + ';--txt-2:' + tx + ';--muted-2:' + mu + ';--muted2:' + mu + ';';
-    s += '--blue-bg:' + sf + ';--brand-2:' + bd + ';--card:' + cd + ';';
-    /* 大屏专属变量（仅深色主题改底色，浅色主题只改强调色） */
-    if (dark) {
-      s += '--panel:' + cd + ';--dim:' + mu + ';--line-hi:' + b + ';--glow:' + b + ';--fglow:' + b + ';';
-      s += '--green:' + ac + ';--violet:' + b + ';--orange:' + ac + ';--pink:' + ac + ';';
+    /* ★ 2026-12-23 暗屏保护：物流大屏 / 物流门口大屏 / 仪表盘 / 诊断-电视
+       这四个页面自身就是暗底，自带 --bg:#0a0e15、--txt:#f2f6fc（浅字）、
+       --panel:rgba(...) 半透明玻璃、--cyan:#38c8d8（青）、--green:#3ddc97（绿）。
+       之前把浅色业务页的色板一并下发过去，造成两处硬伤：
+         ① --txt 被改成 #1D202A（深字）压暗底 → 顶部 KPI 数字与标签**隐形**；
+         ② --green / --cyan 被改成朱红 #C22B1E → 业务状态色失真
+            （“已完成”绿变朱红、“货好”青变朱红）。
+       暗屏一律**不覆盖任何颜色变量**，只保留上面的 --tp-* 语义变量，
+       保证大屏 100% 回到发布前的原配色。大屏本身也不用 var(--brand)，
+       主色跟随没有意义，反而容易误伤业务状态色。 */
+    if (!dark) {
+      /* 外壳页与浅色业务页 */
+      s += '--bg:' + bg + ';--brand:' + b + ';--brand-d:' + bd + ';--line:' + lnG + ';--txt:' + tx + ';--muted:' + mu + ';--soft:' + sf + ';';
+      s += '--blue:' + b + ';--blue-d:' + bd + ';--ac:' + b + ';--cyan:' + ac + ';';
+      /* 发货计划系统 / viewer / 扫码等页的专属变量 */
+      s += '--bg-2:' + sf + ';--bg-3:' + bg + ';--line-2:' + lnG + ';--txt-2:' + tx + ';--muted-2:' + mu + ';--muted2:' + mu + ';';
+      s += '--blue-bg:' + sf + ';--brand-2:' + bd + ';--card:' + cd + ';';
     }
     /* ---------- 外壳（工作台）专用变量 ----------
        设计稿 12 号：顶栏为近白半透明底 #FCFCFD .92 + 深色字 #1D202A，
@@ -111,12 +118,19 @@
     s += '--shell-soft:' + shSoft + ';--sb-txt:' + sbTxt + ';--bd-bg:' + bdBg + ';--bd-fg:' + bdFg + ';--bd-wbg:' + bdWBg + ';--bd-wfg:' + bdWFg + ';';
     s += '}';
     /* 外壳页顶栏、按钮、tabs 的轻量跟随（不动尺寸与布局） */
-    if (!isShell()) {
+    if (!isShell() && !dark) {
       /* 业务页：旧版大量硬编码主色 #2563eb / #4472c4，用主题主色统一覆盖。
-         只覆盖「品牌主色」类元素；绿=完成、红=异常、黄=提醒等业务状态色一律不动。 */
+         只覆盖「品牌主色」类元素；绿=完成、红=异常、黄=提醒等业务状态色一律不动。
+         ★ 暗屏（isDarkScreen）同样跳过：大屏是暗底高对比，不能被浅色主题的
+           !important 覆盖规则改写（如表头底色、按钮底色会变成亮色块）。 */
       s += '.appbar .tab.active{background:' + b + '!important;color:#fff!important;}';
       s += '.appbar .tab{color:' + b + '!important;}';
-      s += '.btn-primary,button.primary{background:' + b + '!important;border-color:' + b + '!important;color:#fff!important;}';
+      /* ★ 2026-12-23 修正：协作总览（设计稿 12 号）的主按钮是 class="wb-btn primary"，
+         它用 --tp-brand/--tp-brand-d/--tp-accent 三个变量画「垂直渐变 + 朱红挤出边」的 3D 立体胶囊。
+         这条 button.primary{background:...!important} 会把渐变拍平成纯色块（实测 bgImage=none），
+         3D 效果全丢。协作总览本来就在用语义变量、主题色天然跟随，无需再被 !important 覆盖 →
+         用 :not(.wb-btn) 排除。旧页面（viewer/发货计划/物料库/皮肤/账号）的 .btn-primary 照旧覆盖。 */
+      s += '.btn-primary,button.primary:not(.wb-btn){background:' + b + '!important;border-color:' + b + '!important;color:#fff!important;}';
       s += '.btn-primary:hover{background:' + bd + '!important;border-color:' + bd + '!important;}';
       s += '.btn-ghost{color:' + b + '!important;border-color:' + b + '!important;}';
       s += '.tbl thead th,table.wtbl thead th{background:' + b + '!important;}';
@@ -233,7 +247,7 @@
       h += '<div class="tp-ds">' + esc(t.desc) + '</div>';
       h += '<span class="tp-tag">点击切换</span></button>';
     }
-    h += '</div><div class="tp-ft"><span>深色主题在业务页自动使用同色系浅底，大屏保留深色高对比。</span><button type="button" class="tp-reset" id="tpReset">恢复默认 12 号</button></div>';
+    h += '</div><div class="tp-ft"><span>深色主题在业务页自动使用同色系浅底；大屏与仪表盘始终保持暗底高对比，不随主题改色。</span><button type="button" class="tp-reset" id="tpReset">恢复默认 12 号</button></div>';
     panelEl.innerHTML = h;
     /* 面板挂到 body：appbar 有 overflow:hidden，挂进去会被裁掉 */
     document.body.appendChild(panelEl);
