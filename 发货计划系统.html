@@ -682,7 +682,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .tbl td.col-delivery{vertical-align:middle;overflow:visible;padding:0;}
 
   /* ★ 客户订单号：缩小字号并强制单行不换行，保证一列显示全（不撑高行） */
-  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:10px;font-weight:400;line-height:1.2;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 1px;}
+  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:7px;font-weight:400;line-height:1.2;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 1px;}
   /* ★ 物料编码：同理改为可换行（编码无空格，用 break-all 任意位置断行）+ 行高自动撑开。
      padding-right 给右上角的「复制」按钮留出位置，避免按钮压住编码文字（存量问题） */
   .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:5px;font-weight:400;line-height:1.2;letter-spacing:-.3px;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 13px 2px 1px;}
