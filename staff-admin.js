@@ -45,6 +45,9 @@
     nameOfPhone: nameOfPhone,
     mount: function () {
       if (!document.body) return;
+      /* 2026-12-23：工作台/发货计划页设为 STAFF_ADMIN_HIDE=1 时不注入右下悬浮条，
+         避免「欢迎 / 退出登录 / 账号管理」压住表格右下角；其它页面行为不变。 */
+      if (window.STAFF_ADMIN_HIDE) return;
       if (window.__staffAdminMounted) return;
       var phone = curPhone();
       if (!phone) return;                       // 没登录（guard 早跳走了）
