@@ -91,8 +91,9 @@ setTimeout(function(){
   <script src="staff-config.js?v=20260924c&h=3f18049c"></script>
 
   <script>window.STAFF_WELCOME = 1;</script>
+  <script>window.STAFF_ADMIN_HIDE = 1;</script>
 
-  <script src="staff-admin.js?v=20260924a&h=9326b285"></script>
+  <script src="staff-admin.js?v=20260924a&h=c32369b4"></script>
 
 <script>var APP_VER="20261215h";(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
@@ -536,7 +537,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* z-index:20 让表头始终盖在行内悬浮元素（复制按钮等 z-index:1~2）之上，避免被挡住 */
 
-  .tbl thead th{background:#4472c4;color:#fff;font-weight:700;padding:7px 4px;text-align:center;border:1px solid #000;white-space:nowrap;position:sticky;top:var(--head-top,0px);z-index:20;font-size:15px;letter-spacing:0;}
+  .tbl thead th{background:#4472c4;color:#fff;font-weight:700;padding:5px 3px;text-align:center;border:1px solid #000;white-space:normal;line-height:1.15;vertical-align:middle;position:sticky;top:var(--head-top,0px);z-index:20;font-size:11.5px;letter-spacing:0;}
 
   .tbl thead th .req{color:#ffd24d;font-weight:800;margin-left:1px;}  /* 必填项红/黄星号标记 */
 
@@ -545,6 +546,10 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .tbl td input,.tbl td textarea{border:1px solid transparent;background:#fff;width:100%;text-align:center;border-radius:0;font-size:14px;font-weight:600;color:#1f2328;outline:none;transition:border-color .15s,background-color .15s,box-shadow .15s;box-sizing:border-box;min-height:26px;line-height:1.35;}/* ★ 2026-11-12：transition 只留给 focus 的边框/底色/阴影；★ font-size 与 height 绝不能参与过渡 —— custFontFor 逐档试字号后 fitTextarea 立刻读 scrollHeight，若字号还在 150ms 动画中间态，量出的高度会偏小，长客户名（含合并单元格）第二行下半截被裁掉 */
 
   .tbl td input{padding:2px 3px;height:26px;text-align:center;}
+
+  /* ★ 2026-12-23：整体缩小表格文字，保证日期/编码/表头在常规屏宽下完整可见（不裁字）。
+     原规则保留 font-size:14px 供自动字号逻辑参考，这里用后置规则统一收小一档。 */
+  .tbl td input,.tbl td textarea{font-size:12px;}
 
   .tbl td textarea{resize:none;overflow:hidden;font-family:inherit;padding:2px 3px;white-space:pre-wrap;word-break:break-word;display:block;text-align:center;}
 
@@ -629,11 +634,11 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl th:nth-child(2),.tbl tbody td:nth-child(2){width:2%;}    /* 勾选 */
 
-  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:8%;}    /* 发货日期（缩短：日期本身短，留白过多） */
+  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:11%;}   /* 发货日期（加宽+缩字：850px 窄 iframe 下 2026/12/26 仍完整显示） */
 
   .tbl th:nth-child(4),.tbl tbody td:nth-child(4){width:10%;}   /* 送达方（原客户） */
 
-  .tbl th:nth-child(5),.tbl tbody td:nth-child(5){width:17%;}   /* 型号（加长：型号名最长，如「气缸座_VC_Q11200001_灰铁_粗抛件」） */
+  .tbl th:nth-child(5),.tbl tbody td:nth-child(5){width:13.5%;} /* 型号（匀出 3.5% 给发货日期/物料编码列，自动缩字号保证完整） */
 
   .tbl th:nth-child(6),.tbl tbody td:nth-child(6){width:5%;}    /* 发货数量 */
 
@@ -643,7 +648,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl th:nth-child(9),.tbl tbody td:nth-child(9){width:5%;}    /* 箱数（加宽保证一位小数完整显示） */
 
-  .tbl th:nth-child(10),.tbl tbody td:nth-child(10){width:8%;}  /* 时效要求 */
+  .tbl th:nth-child(10),.tbl tbody td:nth-child(10){width:7.5%;}  /* 时效要求（匀出 0.5%） */
 
   .tbl th:nth-child(11),.tbl tbody td:nth-child(11){width:5%;}  /* 箱重T */
 
@@ -666,7 +671,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   /* ★「操作」2 个字在 3% 的窄列里（1024 屏只有 30px）会被裁 → 同样允许折行 */
   .tbl thead th.col-act{white-space:normal;line-height:1.15;vertical-align:middle;}
 
-  .tbl th:nth-child(16),.tbl tbody td:nth-child(16){width:4.5%;}  /* 物料编码（缩短：编码本身很短） */
+  .tbl th:nth-child(16),.tbl tbody td:nth-child(16){width:6.5%;}  /* 物料编码（加宽+缩字：9 位编码避开右下复制按钮完整显示） */
   .tbl th:nth-child(17),.tbl tbody td:nth-child(17){width:3%!important;}  /* 操作（缩短：只有「＋」「✕」两个 13px 小按钮） */
 
   /* 交货单：按字数自动换行（textarea 自适应高度，列宽不够自动折行且撑高行） */
@@ -680,7 +685,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:10px;font-weight:400;line-height:1.2;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;overflow:hidden;height:auto;min-height:26px;padding:2px 3px;}
   /* ★ 物料编码：同理改为可换行（编码无空格，用 break-all 任意位置断行）+ 行高自动撑开。
      padding-right 给右上角的「复制」按钮留出位置，避免按钮压住编码文字（存量问题） */
-  .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:9px;font-weight:400;line-height:1.2;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;overflow:hidden;height:auto;min-height:26px;padding:2px 3px;}
+  .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:8.5px;font-weight:400;line-height:1.2;white-space:pre-wrap;word-break:break-all;overflow-wrap:anywhere;overflow:hidden;height:auto;min-height:26px;padding:2px 16px 2px 2px;}
 
   .tbl tbody td:nth-child(14) input{font-size:10px;font-weight:600;}  /* 物流：窄列小字体单行 */
 
@@ -769,15 +774,15 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl td.col-cwt .cwt-toggle:hover{background:#eef2f7;color:#2563eb;border-color:#2563eb;}
 
-  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:18px;padding-right:1px;font-size:12.5px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
+  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:15px;padding-right:0;font-size:9.5px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
 
   /* 日期选择器（日历小图标）加大，方便点击弹出日期面板 */
 
-  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:22px;height:22px;padding:2px;margin-left:2px;cursor:pointer;opacity:.75;background-size:20px 20px;}
+  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:12px;height:12px;padding:0;margin-left:0;cursor:pointer;opacity:.75;background-size:12px 12px;}
 
   .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator:hover{opacity:1;background-color:var(--purple-bg);border-radius:4px;}
 
-  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:12.5px;letter-spacing:0;}
+  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:9.5px;letter-spacing:0;}
 
   .tbl td input[data-f="shipdate"]::-webkit-datetime-edit-fields-wrapper{padding:0;}
 
@@ -791,7 +796,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl td.col-shipdate .fold-btn:hover{background:#ede9fe;}
 
-  .tbl td.col-shipdate input[data-f="shipdate"]{padding-left:18px;padding-right:1px;height:30px;min-height:30px;}
+  .tbl td.col-shipdate input[data-f="shipdate"]{padding-left:15px;padding-right:0;height:30px;min-height:30px;}
 
   .tbl th:nth-child(3){padding:6px 4px;}
 
