@@ -483,12 +483,12 @@
     /* 左导航高亮同步（工作台框架）：按模块归属映射，不做模糊匹配 */
     try{
       const hit = SB_HL[page] || page;
-      const mod = (typeof SBMENU!=='undefined' && SBMENU) ? SBMENU.filter(m=>m.page===hit||m.id===hit)[0] : null;
+      const mod = (typeof SBMENU!=='undefined' && SBMENU) ? SBMENU.filter(m=>!m.alias && (m.page===hit||m.id===hit))[0] : null;
       const items=document.querySelectorAll('.sb-item');
       for(let i=0;i<items.length;i++){
         const it=items[i];
         const byId = mod && it.getAttribute('data-sbid')===mod.id;
-        const byPage = it.getAttribute('data-sbpage')===hit;
+        const byPage = !it.getAttribute('data-sbalias') && it.getAttribute('data-sbpage')===hit;
         it.classList.toggle('on', !!(byId||byPage));
       }
     }catch(e){}
@@ -551,11 +551,13 @@
   var SBMENU = [
     { id:'ov',    ic:'home',   nm:'协作总览',   page:'协作总览.html' },
     { id:'plan',  ic:'plan',   nm:'发货计划',   page:'发货计划系统.html', badge:'plan' },
-    { id:'prog',  ic:'prog',   nm:'发货进度',   page:'物流大屏.html',      badge:'prog', blank:1 },
-    { id:'car',   ic:'truck',  nm:'车辆调度',   page:'物流大屏.html',      badge:'car',  blank:1 },
+    /* ★ 发货进度 / 车辆调度 / 内部物流大屏 原本都指向同一个「物流大屏.html」，三个入口重复。
+       现在：发货进度 改为跳转到内部物流大屏（alias=inner，点击后高亮同步到内部物流大屏）；
+             车辆调度 已删除；内部物流大屏 保持原样。 */
+    { id:'prog',  ic:'prog',   nm:'发货进度',   page:'物流大屏.html',      blank:1, alias:'inner', tip:'跳转到内部物流大屏' },
     { id:'inner', ic:'screen', nm:'内部物流大屏', page:'物流大屏.html',      blank:1 },
     { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1 },
-    { id:'coop',  ic:'coop',   nm:'客户协同',   page:'viewer.html' },
+    { id:'coop',  ic:'coop',   nm:'发货计划查看', page:'viewer.html' },
     { id:'rep',   ic:'chart',  nm:'报表中心',   page:'仪表盘.html' },
     { id:'set',   ic:'set',    nm:'系统设置',   page:'账号管理.html' }
   ];
@@ -571,7 +573,7 @@
     const box = $('sbList'); if(!box) return;
     const IC = (window.WBIcons && window.WBIcons.svg) ? window.WBIcons.svg : function(){ return ''; };
     box.innerHTML = SBMENU.map(m =>
-      '<button class="sb-item" type="button" data-sbpage="'+m.page+'" data-sbid="'+m.id+'"'+(m.blank?' data-blank="1"':'')+'>' +
+      '<button class="sb-item" type="button" data-sbpage="'+m.page+'" data-sbid="'+m.id+'"'+(m.blank?' data-blank="1"':'')+(m.alias?' data-sbalias="'+m.alias+'"':'')+(m.tip?' title="'+m.tip+'"':'')+'>' +
       '<span class="ic">'+IC(m.ic,22)+'</span><span class="nm">'+m.nm+'</span>' +
       (m.badge?'<span class="bd" id="sbBadge-'+m.badge+'" hidden>0</span>':'') +
       '</button>'
@@ -580,8 +582,17 @@
       const btn = e.target.closest ? e.target.closest('[data-sbpage]') : null;
       if(!btn) return;
       const page = btn.getAttribute('data-sbpage');
-      if(btn.getAttribute('data-blank')==='1'){ window.open(page,'_blank'); return; }
-      switchTo(page);
+      const alias = btn.getAttribute('data-sbalias');
+      if(btn.getAttribute('data-blank')==='1'){ window.open(page,'_blank'); }
+      else { switchTo(page); }
+      /* 别名入口（如「发货进度」→ 内部物流大屏）：把左导航高亮同步到真正的目标项 */
+      if(alias){
+        const items = box.querySelectorAll('.sb-item');
+        for(let i=0;i<items.length;i++){
+          const it = items[i];
+          it.classList.toggle('on', it.getAttribute('data-sbid')===alias);
+        }
+      }
     });
     /* ★ 首屏 switchTo 早于 sbRender 执行（导航按钮还没渲染出来），高亮会落空。
        这里渲染完立刻补同步一次，保证首屏就有「选中态渐变胶囊」。
@@ -592,12 +603,12 @@
       const cur2 = cur.replace(/_preview_/g,'').replace(/^_/,'');
       const hit = SB_HL[cur] || SB_HL[cur2] || cur;
       /* 回查模块：data-sbpage 或模块 id 都能命中 */
-      const mod = SBMENU.filter(m => m.page===hit || m.id===hit)[0];
+      const mod = SBMENU.filter(m => !m.alias && (m.page===hit || m.id===hit))[0];
       const items = box.querySelectorAll('.sb-item');
       for(let i=0;i<items.length;i++){
         const it = items[i];
         const byId = mod && it.getAttribute('data-sbid')===mod.id;
-        const byPage = it.getAttribute('data-sbpage')===hit;
+        const byPage = !it.getAttribute('data-sbalias') && it.getAttribute('data-sbpage')===hit;
         it.classList.toggle('on', !!(byId || byPage));
       }
     }catch(e){}
@@ -629,7 +640,7 @@
         });
       });
     }catch(e){}
-    set('plan',plan); set('prog',plan); set('car',car);
+    set('plan',plan);
     const t=$('sbTon'); if(t) t.textContent = (Math.round(ton*10)/10).toFixed(1)+' t';
     const bar=$('sbTonBar'); if(bar) bar.style.width=Math.min(100, ton>0?Math.round(ton/60*100):0)+'%';
   }
