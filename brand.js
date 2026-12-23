@@ -58,6 +58,18 @@
   }
 
   try {
+    /* 2026-12-22 修正（外壳顶栏按 12 号设计稿排版）：
+       ① 角标必须待在 #brandSlot 槽位里，不能落到 body 的 fixed 兜底分支
+          （那会固定在右上角、压住铃铛/搜索框）。
+       ② 「先找槽位、再看页面名」：不依赖文件名，外壳页被改名成副本
+          （如 _preview_shell.html）时行为也一致。
+       ③ 槽位带 data-brandlogo="off" 时表示该页面**明确不要**公司角标
+          （浅色顶栏 + 深色霓虹角标 = 视觉打架，设计稿里也没有），此时彻底不插。 */
+    var slot = document.querySelector("#brandSlot");
+    if (slot) {
+      if (slot.getAttribute("data-brandlogo") === "off") return;   /* 明确关掉 */
+      if (appendLast("#brandSlot")) return;
+    }
     if (page === "物流大屏.html" || page === "物流门口大屏.html" || page === "仪表盘.html") {
       // 大屏：logo 进顶部 HUD 最右角，原有 HUD 内容整体左移让位
       if (appendLast(".hud", "14px")) return;
