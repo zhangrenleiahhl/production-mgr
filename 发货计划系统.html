@@ -534,9 +534,9 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* 表头冻结：吸附在「顶栏 + 工具栏」下方（--head-top 由 JS 动态计算） */
 
-  /* z-index:20 让表头始终盖在行内悬浮元素（复制按钮等 z-index:1~2）之上，避免被挡住 */
+  /* z-index:100 + 独立合成层：表头永远盖在行内浮层（含 .copy-code z-index:30）之上，滚动时内容绝不穿过表头 */
 
-  .tbl thead th{background:#4472c4;color:#fff;font-weight:700;padding:5px 3px;text-align:center;border:1px solid #000;white-space:normal;line-height:1.15;vertical-align:middle;position:sticky;top:var(--head-top,0px);z-index:20;font-size:11.5px;letter-spacing:0;}
+  .tbl thead th{background:#4472c4;color:#fff;font-weight:800;padding:5px 3px;text-align:center;border:1px solid #000;white-space:normal;line-height:1.15;vertical-align:middle;position:sticky;top:var(--head-top,0px);z-index:100;font-size:11.5px;letter-spacing:0;}
 
   .tbl thead th .req{color:#ffd24d;font-weight:800;margin-left:1px;}  /* 必填项红/黄星号标记 */
 
@@ -12870,7 +12870,7 @@ else updateOpStatus();
 </script>
 <script src="brand.js?v=8&h=128ec402"></script>
 
-<script src="theme-palette.js?v=20261223b&h=77e300f1"></script>
+<script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
 </body>
 
 </html>
