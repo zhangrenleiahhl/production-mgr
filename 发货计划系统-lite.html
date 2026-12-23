@@ -683,7 +683,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .tbl td.col-delivery{vertical-align:middle;overflow:visible;padding:0;}
 
   /* ★ 客户订单号：缩小字号并强制单行不换行，保证一列显示全（不撑高行） */
-  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:5px;font-weight:400;line-height:1.2;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 1px;}
+  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:10px;font-weight:400;line-height:1.2;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 1px;}
   /* ★ 物料编码：同理改为可换行（编码无空格，用 break-all 任意位置断行）+ 行高自动撑开。
      padding-right 给右上角的「复制」按钮留出位置，避免按钮压住编码文字（存量问题） */
   .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:5px;font-weight:400;line-height:1.2;letter-spacing:-.3px;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 13px 2px 1px;}
@@ -775,15 +775,15 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl td.col-cwt .cwt-toggle:hover{background:#eef2f7;color:#2563eb;border-color:#2563eb;}
 
-  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:7px;padding-right:0;font-size:7.5px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
+  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:7px;padding-right:0;font-size:10px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
 
   /* 日期选择器（日历小图标）：缩小以配合收窄后的日期列 */
 
-  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:7px;height:7px;padding:0;margin-left:0;cursor:pointer;opacity:.75;background-size:7px 7px;}
+  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:12px;height:12px;padding:0;margin-left:0;cursor:pointer;opacity:.75;background-size:12px 12px;}
 
   .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator:hover{opacity:1;background-color:var(--purple-bg);border-radius:4px;}
 
-  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:7.5px;letter-spacing:-.3px;}
+  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:10px;letter-spacing:-.3px;}
 
   .tbl td input[data-f="shipdate"]::-webkit-datetime-edit-fields-wrapper{padding:0;}
 
