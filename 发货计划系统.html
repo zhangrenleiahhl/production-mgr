@@ -635,11 +635,11 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl th:nth-child(2),.tbl tbody td:nth-child(2){width:2%;}    /* 勾选 */
 
-  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:9.5%;}  /* 发货日期（缩短 1.5%，配合缩小滞后徽章仍完整显示） */
+  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:7%;}    /* 发货日期（再缩至 7%，日期字号与图标同步压缩保证显示全） */
 
   .tbl th:nth-child(4),.tbl tbody td:nth-child(4){width:10%;}   /* 送达方（原客户） */
 
-  .tbl th:nth-child(5),.tbl tbody td:nth-child(5){width:12.5%;} /* 型号（自动缩字号保证完整，列宽配平合计 100%） */
+  .tbl th:nth-child(5),.tbl tbody td:nth-child(5){width:17%;}   /* 型号（加宽承接日期与编码匀出的 4.5%，列宽合计 100%） */
 
   .tbl th:nth-child(6),.tbl tbody td:nth-child(6){width:5%;}    /* 发货数量 */
 
@@ -672,21 +672,20 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   /* ★「操作」2 个字在 3% 的窄列里（1024 屏只有 30px）会被裁 → 同样允许折行 */
   .tbl thead th.col-act{white-space:normal;line-height:1.15;vertical-align:middle;}
 
-  .tbl th:nth-child(16),.tbl tbody td:nth-child(16){width:8%;}  /* 物料编码（加宽+缩字：编码单行完整显示，避开右下复制按钮） */
+  .tbl th:nth-child(16),.tbl tbody td:nth-child(16){width:6%;}  /* 物料编码（缩至 6%，字号同步压缩+复制按钮缩小保证单行） */
   .tbl th:nth-child(17),.tbl tbody td:nth-child(17){width:3%!important;}  /* 操作（缩短：只有「＋」「✕」两个 13px 小按钮） */
 
   /* 交货单：按字数自动换行（textarea 自适应高度，列宽不够自动折行且撑高行） */
 
-  .tbl td.col-delivery textarea{white-space:pre-wrap!important;word-break:break-word;overflow-wrap:anywhere;min-height:26px;height:auto;line-height:1.25;padding:2px 3px;font-size:12px;font-weight:500;text-align:center;display:block;}
+  .tbl td.col-delivery textarea{white-space:pre-wrap!important;word-break:break-word;overflow-wrap:anywhere;min-height:26px;height:auto;line-height:1.25;padding:2px 3px;font-size:8px;font-weight:500;text-align:center;display:block;}
 
   .tbl td.col-delivery{vertical-align:middle;overflow:visible;padding:0;}
 
-  /* ★ 客户订单号：订单号长（如 SO-2026-00123），原来 white-space:nowrap + overflow:hidden
-     会把超出部分直接裁掉看不见 → 改为可换行，由 fitTextarea 自动撑高行高，确保完整显示 */
-  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:10px;font-weight:400;line-height:1.2;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;overflow:hidden;height:auto;min-height:26px;padding:2px 3px;}
+  /* ★ 客户订单号：缩小字号并强制单行不换行，保证一列显示全（不撑高行） */
+  .tbl tbody td:nth-child(15) textarea{text-align:center;font-size:5px;font-weight:400;line-height:1.2;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 1px;}
   /* ★ 物料编码：同理改为可换行（编码无空格，用 break-all 任意位置断行）+ 行高自动撑开。
      padding-right 给右上角的「复制」按钮留出位置，避免按钮压住编码文字（存量问题） */
-  .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:6.5px;font-weight:400;line-height:1.2;letter-spacing:-.2px;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 18px 2px 2px;}
+  .tbl tbody td:nth-child(16) textarea{text-align:center;font-size:5px;font-weight:400;line-height:1.2;letter-spacing:-.3px;white-space:nowrap;word-break:normal;overflow-wrap:normal;overflow:hidden;height:auto;min-height:26px;padding:2px 13px 2px 1px;}
 
   .tbl tbody td:nth-child(14) input{font-size:10px;font-weight:600;}  /* 物流：窄列小字体单行 */
 
@@ -775,15 +774,15 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl td.col-cwt .cwt-toggle:hover{background:#eef2f7;color:#2563eb;border-color:#2563eb;}
 
-  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:11px;padding-right:0;font-size:9px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
+  .tbl td input[data-f="shipdate"]{color:#1f2328;font-weight:600;text-align:center;padding-left:7px;padding-right:0;font-size:7.5px;height:30px;min-height:30px;background:#fff;border-color:transparent;}
 
   /* 日期选择器（日历小图标）：缩小以配合收窄后的日期列 */
 
-  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:10px;height:10px;padding:0;margin-left:0;cursor:pointer;opacity:.75;background-size:10px 10px;}
+  .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator{width:7px;height:7px;padding:0;margin-left:0;cursor:pointer;opacity:.75;background-size:7px 7px;}
 
   .tbl td input[data-f="shipdate"]::-webkit-calendar-picker-indicator:hover{opacity:1;background-color:var(--purple-bg);border-radius:4px;}
 
-  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:9px;letter-spacing:0;}
+  .tbl td input[data-f="shipdate"]::-webkit-datetime-edit{font-size:7.5px;letter-spacing:-.3px;}
 
   .tbl td input[data-f="shipdate"]::-webkit-datetime-edit-fields-wrapper{padding:0;}
 
@@ -793,11 +792,11 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl td.col-shipdate{position:relative;padding:0;vertical-align:middle;}
 
-  .tbl td.col-shipdate .fold-btn{position:absolute;left:1px;top:50%;transform:translateY(-50%);width:11px;height:11px;padding:0;border:none;background:var(--purple-bg);color:var(--purple-d);border-radius:2px;cursor:pointer;font-size:8px;line-height:11px;text-align:center;z-index:1;transition:.15s;}
+  .tbl td.col-shipdate .fold-btn{position:absolute;left:1px;top:50%;transform:translateY(-50%);width:7px;height:7px;padding:0;border:none;background:var(--purple-bg);color:var(--purple-d);border-radius:2px;cursor:pointer;font-size:6px;line-height:7px;text-align:center;z-index:1;transition:.15s;}
 
   .tbl td.col-shipdate .fold-btn:hover{background:#ede9fe;}
 
-  .tbl td.col-shipdate input[data-f="shipdate"]{padding-left:11px;padding-right:0;height:30px;min-height:30px;}
+  .tbl td.col-shipdate input[data-f="shipdate"]{padding-left:7px;padding-right:0;height:30px;min-height:30px;}
 
   .tbl th:nth-child(3){padding:6px 4px;}
 
@@ -921,10 +920,10 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
        而**第 2 行只有末尾几个字符、右边大片空白** → 按钮放**右下角**，正好落在空白里。
      ★ 配套：物料编码列 4.5% → 7.5%（从型号匀来），编码字号 14px → 13px。 */
   .copy-code{
-    position:absolute; right:2px; bottom:2px; z-index:30;
-    width:18px; height:18px; padding:0;
+    position:absolute; right:1px; bottom:1px; z-index:30;
+    width:14px; height:14px; padding:0;
     display:flex; align-items:center; justify-content:center;
-    font-size:12px; line-height:1; font-weight:700;
+    font-size:10px; line-height:1; font-weight:700;
     border:1px solid var(--purple-l); background:#fff; color:var(--purple-d);
     border-radius:4px; cursor:pointer; user-select:none;
     opacity:.95; box-shadow:0 1px 3px rgba(0,0,0,.16);
