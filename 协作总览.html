@@ -29,11 +29,13 @@ body{
     radial-gradient(620px 480px at 2% 5%, rgba(245,232,228,.30), transparent 72%),
     var(--tp-bg);
   color:var(--tp-txt);
-  /* 设计稿：内容区相对主框架左边距 24px（标题 y=24） */
-  padding:24px; overflow:auto; -webkit-font-smoothing:antialiased;
+  /* 设计稿：内容区相对主框架左边距 24px（标题 y=24）；宽屏按比例微增，最大 26px */
+  padding:clamp(16px,1.3vw,26px); overflow:auto; -webkit-font-smoothing:antialiased;
 }
-/* 设计稿内容区总宽 1152（24 + KPI 276×4 + 间距16×3 + 右栏 276 + 间距16） */
-#wbRoot{max-width:1152px;}
+/* 设计稿 12 号画板宽 1152（24 + KPI 276×4 + 间距16×3 + 右栏 276 + 间距16）。
+   嵌入工作台外壳后 iframe 视口可达 1700+，若仍锁死 1152，右侧会空出 500px 纯色带
+   → 改为填满可用宽度；超宽屏封顶 1720 并水平居中，避免表格被拉得过散。 */
+#wbRoot{width:100%;max-width:1720px;margin:0 auto;}
 /* ---------- 页头（设计稿：大标题 + 副标题 + 右侧按钮）---------- */
 .wb-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:25px;}
 .wb-head h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.3px;line-height:1.2;color:#1D202A;}
@@ -71,7 +73,7 @@ body{
 .wb-btn.primary:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(29,32,42,.36),0 3px 8px rgba(29,32,42,.24);}
 
 /* ---------- KPI 卡（设计稿：3px 顶部彩条 + 大数字 + 迷你折线）---------- */
-.wb-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
+.wb-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(12px,1vw,20px);margin-bottom:clamp(16px,1.5vw,24px);}
 @media(max-width:1080px){.wb-kpis{grid-template-columns:repeat(2,1fr);}}
 .wb-kpi{
   position:relative;background:var(--tp-card);border:1px solid var(--tp-line);
@@ -94,12 +96,15 @@ body{
 .wb-kpi .k-s{font-size:11px;color:#555968;font-weight:600;}
 .wb-kpi .k-s .up{color:#1249FD;font-weight:600;}
 .wb-kpi .k-s .down{color:var(--tp-accent);font-weight:700;}
-.wb-kpi .k-spark{position:absolute;right:20px;top:52px;width:70px;height:38px;opacity:.95;}
+/* 迷你折线：卡片变宽后按比例跟随（设计稿 70px ≈ 卡宽 276 的 25%） */
+.wb-kpi .k-spark{position:absolute;right:20px;top:52px;width:clamp(70px,26%,170px);height:38px;opacity:.95;}
 
 /* ---------- 主栅格 ---------- */
-.wb-grid{display:grid;grid-template-columns:minmax(0,1fr) 276px;gap:16px;align-items:stretch;}
+/* 右栏设计稿固定 276px；宽屏按比例放大到 336px，中间用 clamp 平滑过渡，
+   让多出来的宽度落在右栏而不是变成右侧空白带 */
+.wb-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(276px,17vw,336px);gap:clamp(14px,1.1vw,22px);align-items:stretch;}
 @media(max-width:1180px){.wb-grid{grid-template-columns:1fr;}}
-.wb-col{display:flex;flex-direction:column;gap:16px;min-width:0;}
+.wb-col{display:flex;flex-direction:column;gap:clamp(14px,1.1vw,22px);min-width:0;}
 
 .wb-card{
   background:var(--tp-card);border:1px solid var(--tp-line);border-radius:20px;
@@ -253,7 +258,7 @@ body{
 .wb-alert .go:hover{background:rgba(255,255,255,.6);}
 
 /* ---------- 趋势图 + 右侧指标块（设计稿）---------- */
-.wb-chart-bd{display:flex;gap:16px;align-items:stretch;}
+.wb-chart-bd{display:flex;gap:clamp(14px,1.1vw,22px);align-items:stretch;}
 .wb-chart-wrap{flex:1 1 auto;min-width:0;}
 .wb-chart{width:100%;height:88px;display:block;}
 /* 设计稿趋势卡：标题 + 周累计副标题在卡头（无分隔线），图表与右侧指标块并排 */
@@ -265,7 +270,7 @@ body{
 @media(max-width:900px){.wb-chart-bd{flex-direction:column;}}
 
 /* ---------- 达成率（设计稿：无边框，1px 竖分隔线分隔，标签在上数值在下）---------- */
-.wb-rates{flex:0 0 196px;display:grid;grid-template-columns:1fr;gap:0;align-content:start;
+.wb-rates{flex:0 0 clamp(196px,14%,248px);display:grid;grid-template-columns:1fr;gap:0;align-content:start;
   border-left:1px solid #F1F2F4;padding-left:18px;}
 .wb-rate{
   background:none;border:none;border-radius:0;padding:0;
@@ -345,7 +350,7 @@ body{
         </div>
         <div class="bd wb-chart-bd">
           <div class="wb-chart-wrap">
-            <svg class="wb-chart" id="wbChart" viewBox="0 0 700 96" preserveAspectRatio="none"></svg>
+            <svg class="wb-chart" id="wbChart" preserveAspectRatio="none"></svg>
           </div>
           <div class="wb-rates">
             <div class="wb-rate"><div class="rl">提货准时率</div><div class="rv big" id="wbRate1">—</div></div>
@@ -708,7 +713,11 @@ body{
   function renderChart() {
     var daily = dailyTons(7);
     var svg = document.getElementById('wbChart');
-    var W = 700, H = 96, PL = 10, PR = 12, PT = 8, PB = 18;
+    /* ★ 宽度自适应：viewBox 与实际像素 1:1，线条粗细与 X 轴文字不会被横向拉伸变形。
+       旧版固定 viewBox=700 且 preserveAspectRatio="none"，容器一变宽整张图就横向拉长。 */
+    var cw = svg.clientWidth || (svg.parentNode ? svg.parentNode.clientWidth : 0) || 700;
+    var W = Math.max(320, Math.round(cw));
+    var H = 88, PL = 8, PR = 10, PT = 6, PB = 18;
     var iw = W - PL - PR, ih = H - PT - PB;
     var max = Math.max.apply(null, daily.map(function (d) { return d.ton; }));
     if (max <= 0) max = 1;
@@ -742,6 +751,7 @@ body{
       var md = (idx === pts.length - 1) ? '今日' : p.d.date.slice(5).replace('-', '/');
       g += '<text x="' + p.x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" font-weight="600" fill="#666C7D">' + md + '</text>';
     });
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     svg.innerHTML = g;
     var sum = daily.reduce(function (a, b) { return a + b.ton; }, 0);
     var today2 = todayYmd(), planT = 0, doneT = 0;
@@ -792,6 +802,24 @@ body{
     });
     document.getElementById('wbRate3').textContent = carAll ? (carOk + ' / ' + carAll) : '—';
     document.getElementById('wbRate3b').textContent = '签到率';
+  }
+
+  /* 容器宽度变化时重绘趋势图（iframe 视口变化 / 窗口缩放 / 侧栏折叠） */
+  function watchChartSize() {
+    var svg = document.getElementById('wbChart');
+    if (!svg) return;
+    var last = Math.round(svg.clientWidth || 0);
+    function draw() {
+      var w = Math.round(svg.clientWidth || 0);
+      if (w && w !== last) { last = w; renderChart(); }
+    }
+    if (typeof ResizeObserver !== 'undefined' && svg.parentNode) {
+      new ResizeObserver(draw).observe(svg.parentNode);
+    }
+    var t = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(t); t = setTimeout(draw, 120);
+    });
   }
 
   /* ---------- 导出 Excel（真实数据 → CSV，Excel 可直接打开） ---------- */
@@ -845,6 +873,7 @@ body{
       '<b>' + (state.rows.length - k.abnormal) + '</b> 起执行中 · ' +
       '<b>' + k.abnormal + '</b> 起超期 · <b>' + k.tonPending + '</b> 吨待发';
     renderKpis(); renderTable(); renderFeed(); renderAlerts(); renderChart(); renderRates();
+    watchChartSize();
   }
 
   function boot() {
