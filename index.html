@@ -28,19 +28,73 @@
   }
   *{box-sizing:border-box;}
   html,body{height:100%;margin:0;}
-  body{font-family:-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;background:var(--bg);color:var(--txt);display:flex;flex-direction:column;overflow:hidden;}
-  .appbar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:4px 12px;background:#fff;border-bottom:1px solid var(--line);box-shadow:0 4px 14px rgba(31,45,77,.05);position:relative;}
-  .logo{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:800;white-space:nowrap;flex:0 0 auto;}
-  .logo .dot{width:9px;height:16px;background:var(--brand);border-radius:3px;display:inline-block;}
-  .tabs{display:flex;gap:5px;flex-wrap:wrap;margin-left:4px;}
-  .tab{border:none;border-radius:8px;padding:4px 12px;font-size:13px;font-weight:600;cursor:pointer;background:var(--soft);color:var(--brand);transition:.15s;}
+  body{font-family:-apple-system,"Microsoft YaHei","PingFang SC",sans-serif;
+    /* 设计稿底色：薄荷白页面 + 右上品牌蓝光晕（半透明顶栏会透出这层光） */
+    background:
+      radial-gradient(820px 460px at 99% -8%, color-mix(in srgb,var(--brand) 32%,transparent), transparent 72%),
+      var(--bg);
+    color:var(--txt);display:flex;flex-direction:column;overflow:hidden;}
+  /* ===== 顶栏（2026-12-22 按设计稿 12 号「克莱因极简」视觉重构）=====
+     设计稿要点：① 近白半透明顶栏（#FCFCFD .92）+ 底部 1px 同色分隔线
+     ② 立体 3D Logo 方块 + 中英双行文字（深色字）
+     ③ 日期/在线状态为浅色药丸 ④ 通知铃铛为圆角方形浅底玻璃按钮
+     ⑤ 用户头像为蓝→红渐变圆 + 姓名/角色两行深色字。
+     全部颜色走 --ab-* 变量（由 theme-palette.js 按主题下发），13 套主题切换自动跟随。 */
+  .appbar{
+    flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 24px;
+    background:var(--ab-bg,rgba(252,252,253,.92));
+    border-bottom:1px solid var(--ab-line,#FCFCFD);
+    box-shadow:none;
+    position:relative;flex-wrap:nowrap;overflow:hidden;
+  }
+  .appbar .logo{display:none;}   /* 旧品牌条已被立体 Logo 取代 */
+  /* 立体 Logo：中英双行 */
+  .wblogo{display:inline-flex;align-items:center;gap:9px;flex:0 0 auto;white-space:nowrap;}
+  .wblogo .wbi{display:block;filter:drop-shadow(0 2px 4px rgba(29,32,42,.18));}
+  .wblogo-t{display:flex;flex-direction:column;line-height:1.12;}
+  .wblogo-t b{font-size:19px;font-weight:800;letter-spacing:0;color:var(--ab-txt,#1D202A);text-shadow:none;}
+  .wblogo-t i{font-size:10px;font-style:normal;font-weight:600;color:var(--ab-mut,#666C7D);letter-spacing:0;}
+  /* 顶栏通用：浅色药丸 */
+  .appbar .cap{
+    display:inline-flex;align-items:center;gap:7px;padding:5px 13px;border-radius:999px;
+    background:var(--ab-pill,#F1F2F4);border:1px solid var(--ab-line,#FCFCFD);
+    color:var(--ab-fg,#1249FD);font-size:12px;font-weight:700;white-space:nowrap;flex:0 0 auto;
+  }
+  .appbar .cap .cdot{width:8px;height:8px;border-radius:50%;background:var(--ab-fg,#1249FD);box-shadow:0 0 0 3px color-mix(in srgb,var(--ab-fg,#1249FD) 18%,transparent);flex:0 0 auto;}
+  .appbar .cap .cdot.pulse{animation:capPulse 1.8s ease-in-out infinite;}
+  @keyframes capPulse{0%,100%{opacity:1}50%{opacity:.35}}
+  /* 顶栏按钮（白底药丸 + 立体投影，对齐设计稿「主题」按钮） */
+  .appbar .btn{
+    border:1px solid var(--ab-line,#FCFCFD);border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;
+    cursor:pointer;background:var(--ab-card,#FCFCFD);color:var(--ab-fg,#1249FD);white-space:nowrap;flex:0 0 auto;
+    transition:.15s;box-shadow:0 3px 1px rgba(71,75,87,.36),0 7px 10px rgba(71,75,87,.16);
+  }
+  .appbar .btn:hover{filter:brightness(.97);}
+  .appbar .btn-primary{background:var(--ab-fg,#1249FD);color:#fff;border-color:var(--ab-fg,#1249FD);}
+  .appbar .btn-primary:hover{background:var(--ab-fg,#1249FD);filter:brightness(.94);}
+  .morebtn{
+    border:1px solid var(--ab-line,#FCFCFD);border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;
+    cursor:pointer;background:var(--ab-card,#FCFCFD);color:var(--ab-txt,#1D202A);white-space:nowrap;flex:0 0 auto;
+    transition:.15s;box-shadow:0 3px 1px rgba(71,75,87,.26),0 7px 10px rgba(71,75,87,.12);
+  }
+  .morebtn:hover{filter:brightness(.97);}
+  .tabs{
+    /* ★ 2026-12-22：主导航收进「⋯ 更多」下拉，这里默认不占位。
+       原来用 max-width:0 + overflow:hidden 隐藏，容器仍有 120px 高
+       （按钮被压到 ~40px 宽 → 文字折行 → 整条顶栏被撑到 137px），
+       与设计稿 64px 高的顶栏完全不符。改成 display:none，彻底不参与布局。 */
+    display:none;gap:5px;flex-wrap:nowrap;margin-left:2px;overflow:hidden;max-width:460px;
+  }
+  .tabs.show{
+    display:flex;max-width:460px;overflow:visible;position:fixed;top:60px;left:150px;z-index:410;
+    flex-wrap:wrap;background:var(--card,#fff);border:1px solid var(--line);border-radius:11px;
+    padding:7px;box-shadow:0 12px 30px rgba(15,23,42,.16);
+  }
+  .tab{border:none;border-radius:8px;padding:4px 12px;font-size:13px;font-weight:600;cursor:pointer;background:var(--soft);color:var(--brand);transition:.15s;white-space:nowrap;flex:0 0 auto;}
   .tab:hover{background:#dfeaff;}
   .tab.active{background:var(--brand);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.28);}
-  .btn{border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600;cursor:pointer;background:#fff;color:var(--txt);transition:.15s;}
-  .btn:hover{background:#f3f6fb;}
-  .btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);}
-  .btn-primary:hover{background:var(--brand-d);}
-  .spacer{flex:1;}.appbar .spacer{order:8;}.appbar .brandLogo{order:9;}
+  .spacer{flex:1;}.appbar .spacer{order:8;}
+  /* 2026-12-22：公司角标改由 brand.js 注入到 #brandSlot，不再占用 appbar 末尾（避免顶栏溢出） */
   /* ★ 2026-11-29 性能：双 iframe 改为绝对定位堆叠 + visibility 切换。
      原来 display:none 隐藏iframe会销毁整棵布局树，切回 display:block 时浏览器要重建
      300行×17列表格，实测切回一次重排耗时~0.16s；visibility 只改可见性、保留布局树，
@@ -64,34 +118,35 @@
   .skel.slow .retry{display:inline-block;}
   .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#1f2733;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:99;}
   .toast.show{opacity:1;}
-  /* ===== 顶部时钟（与发货计划页同一套样式）===== */
-  .appbar .clock{display:inline-flex;align-items:center;gap:7px;padding:3px 12px;border-radius:999px;
-    background:linear-gradient(135deg,#0b1220 0%,#1e293b 100%);
-    border:1px solid rgba(56,189,248,.35);
-    box-shadow:0 0 10px rgba(56,189,248,.18), inset 0 0 8px rgba(56,189,248,.08);
-    color:#38bdf8;font-family:"SF Mono","Consolas","Monaco","Microsoft YaHei",monospace;
-    font-size:16px;font-weight:700;letter-spacing:1px;text-shadow:0 0 6px rgba(56,189,248,.5);
+  /* ===== 顶部时钟（设计稿：浅色药丸，跟随主题色）===== */
+  .appbar .clock{display:inline-flex;align-items:center;gap:7px;padding:5px 14px;border-radius:999px;
+    background:var(--ab-pill,#F1F2F4);
+    border:1px solid var(--ab-line,#FCFCFD);
+    box-shadow:none;
+    color:var(--ab-txt,#1D202A);font-family:"SF Mono","Consolas","Monaco","Microsoft YaHei",monospace;
+    font-size:16px;font-weight:700;letter-spacing:1px;text-shadow:none;
     position:relative;overflow:hidden;white-space:nowrap;}
   .appbar .clock::before{content:"";position:absolute;top:0;left:-100%;width:100%;height:100%;
-    background:linear-gradient(90deg,transparent,rgba(56,189,248,.18),transparent);
+    background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ab-fg,#1249FD) 12%,transparent),transparent);
     animation:scan 2.4s linear infinite;pointer-events:none;}
   @keyframes scan{0%{left:-100%}100%{left:100%}}
-  .appbar .clock .date{color:#94a3b8;font-size:14px;font-weight:600;letter-spacing:0;text-shadow:none;}
-  .appbar .clock .time{color:#e0f2fe;}
-  .appbar .clock .sep{animation:blink 1s step-end infinite;color:#38bdf8;}
+  .appbar .clock .date{color:var(--ab-mut,#555968);font-size:12px;font-weight:500;letter-spacing:0;text-shadow:none;}
+  .appbar .clock .time{color:var(--ab-txt,#1D202A);font-size:13px;font-weight:800;}
+  .appbar .clock .sep{animation:blink 1s step-end infinite;color:var(--ab-mut,#666C7D);}
   @keyframes blink{50%{opacity:0}}
   @media (max-width:900px){.appbar .clock{display:none;}}
-  /* ===== 本机存储水位（导航栏实时监控）：一眼看出还能装多少 ===== */
-  .appbar .store{display:inline-flex;flex-direction:column;gap:2px;padding:3px 10px;border-radius:10px;
-    background:#f8fafc;border:1px solid #e2e8f0;position:relative;cursor:default;flex-shrink:0;}
-  .appbar .store .row1{display:flex;align-items:baseline;gap:6px;font-size:12px;color:#64748b;white-space:nowrap;line-height:1;}
-  .appbar .store .pct{font-weight:700;font-size:13px;color:#1f2328;font-variant-numeric:tabular-nums;}
-  .appbar .store .pct.warn{color:#b45309;}
-  .appbar .store .pct.danger{color:#dc2626;}
-  .appbar .store .bar{width:170px;height:7px;border-radius:999px;background:#e5e7eb;overflow:hidden;}
-  .appbar .store .bar>i{display:block;height:100%;width:0;border-radius:999px;background:#2563eb;transition:width .35s ease,background .35s ease;}
-  .appbar .store .bar>i.warn{background:#f59e0b;}
-  .appbar .store .bar>i.danger{background:#dc2626;}
+  /* ===== 本机存储水位（导航栏实时监控）：一眼看出还能装多少 =====
+     顶栏改为浅色设计稿风格后，存储水位同步改为浅色药丸，弹出层仍保持白底深字（保证可读）。 */
+  .appbar .store{display:inline-flex;flex-direction:column;gap:2px;padding:4px 12px;border-radius:12px;
+    background:var(--ab-pill,#F1F2F4);border:1px solid var(--ab-line,#FCFCFD);position:relative;cursor:default;flex-shrink:0;}
+  .appbar .store .row1{display:flex;align-items:baseline;gap:6px;font-size:11.5px;color:var(--ab-mut,#666C7D);white-space:nowrap;line-height:1;}
+  .appbar .store .pct{font-weight:800;font-size:12.5px;color:var(--ab-txt,#1D202A);font-variant-numeric:tabular-nums;}
+  .appbar .store .pct.warn{color:#B45309;}
+  .appbar .store .pct.danger{color:#DC2626;}
+  .appbar .store .bar{width:120px;height:5px;border-radius:999px;background:color-mix(in srgb,var(--ab-fg,#1249FD) 12%,transparent);overflow:hidden;}
+  .appbar .store .bar>i{display:block;height:100%;width:0;border-radius:999px;background:var(--ab-fg,#1249FD);transition:width .35s ease,background .35s ease;}
+  .appbar .store .bar>i.warn{background:#F59E0B;}
+  .appbar .store .bar>i.danger{background:#DC2626;}
   .appbar .store .pop{display:none;position:absolute;top:calc(100% + 8px);right:0;z-index:400;background:#fff;
     border:1px solid #d0d7de;border-radius:10px;box-shadow:0 10px 28px rgba(15,23,42,.14);padding:11px 14px;
     font-size:12.5px;color:#334155;white-space:nowrap;min-width:230px;}
@@ -108,7 +163,7 @@
   @media (max-width:1280px){.appbar .store .bar{width:110px;}}
   @media (max-width:1000px){.appbar .store{display:none;}}
   /* 备份面板 */
-  .bpanel{position:absolute;right:16px;top:54px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(20,40,80,.18);padding:12px;width:230px;z-index:120;display:none;}
+  .bpanel{position:fixed;right:16px;top:60px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(20,40,80,.18);padding:12px;width:230px;z-index:120;display:none;}
   .bpanel.show{display:block;}
   .bpanel .ttl{font-size:12px;color:var(--muted);margin-bottom:8px;}
   .brow{margin-bottom:8px;}
@@ -116,7 +171,134 @@
   .bbtn:hover{background:var(--soft);}
   .brow.toggle{font-size:13px;color:var(--txt);display:flex;align-items:center;gap:6px;}
   .brow.info{font-size:11px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px;}
-/* 窄屏：入口太多时横向滑动，别把顶栏挤爆（手机默认进「📱 手机版」） */
+  /* ===== 工作台框架（2026-12-22 按设计稿 12 号视觉重构）=====
+     左：浮起白色导航卡（圆角 20 + 柔和阴影）+ 彩色 3D 立体图标 + 实心胶囊选中态；
+     右：内容区（iframe）。布局只改外观，iframe 复用、秒开机制、骨架屏全部保留。 */
+  .shell{display:flex;flex:1 1 auto;min-height:0;overflow:hidden;padding:12px 0 12px 12px;gap:12px;background:var(--bg);}
+  .sidenav{
+    /* 设计稿左导航面板 192px（内含 172px 选中胶囊 + 左右各 10px 内边距） */
+    flex:0 0 192px;width:192px;background:var(--card,#FCFCFD);
+    border:1px solid var(--line);border-radius:20px;
+    box-shadow:0 4px 12px rgba(29,32,42,.07);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .sidenav .sb-hd{padding:16px 16px 8px;}
+  /* 设计稿：「工作台」11px Bold #666C7D（无字距放大） */
+  .sidenav .sb-hd .t{font-size:11px;font-weight:800;color:#666C7D;letter-spacing:0;text-transform:none;}
+  .sidenav .sb-list{flex:1 1 auto;overflow-y:auto;padding:2px 10px 8px;}
+  .sidenav .sb-item{
+    display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+    border:none;background:transparent;border-radius:12px;padding:0 8px;
+    font-size:13px;font-weight:500;color:var(--sb-txt,#515563);cursor:pointer;transition:.16s;
+    font-family:inherit;margin-bottom:3px;position:relative;height:38px;
+  }
+  .sidenav .sb-item:hover{background:var(--shell-soft,var(--soft));}
+  /* 选中态：实心品牌胶囊（设计稿：#1249FD 纯色圆角 12 + 白色文字 + 双层投影） */
+  .sidenav .sb-item.on{
+    background:var(--brand);
+    color:#FCFCFD;font-weight:700;
+    box-shadow:0 3px 1px rgba(29,32,42,.20),0 7px 10px rgba(29,32,42,.14);
+  }
+  .sidenav .sb-item.on .wbi{filter:drop-shadow(0 2px 4px rgba(29,32,42,.26));}
+  .sidenav .sb-item .ic{
+    width:22px;height:22px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  }
+  .sidenav .sb-item .ic .wbi{display:block;}
+  .sidenav .sb-item .nm{flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .sidenav .sb-item .bd{
+    flex:0 0 auto;min-width:30px;height:20px;padding:0 6px;border-radius:10px;
+    background:var(--bd-bg,#F1F2F4);color:var(--bd-fg,#1249FD);font-size:11px;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;
+  }
+  .sidenav .sb-item .bd.warn{background:var(--bd-wbg,#FDF2F2);color:var(--bd-wfg,#E98181);}
+  .sidenav .sb-item.on .bd{background:rgba(255,255,255,.28);color:#fff;}
+  .sidenav .sb-item.on .bd.warn{background:rgba(255,255,255,.28);color:#fff;}
+  /* 底部：今日在途吨位小卡 */
+  /* 底部小卡（设计稿：172×120 圆角 16，底 #F1F2F4，无边框） */
+  .sidenav .sb-ft{flex:0 0 auto;margin:0 10px 12px;padding:12px;border-radius:16px;
+    background:var(--ft-bg,#F1F2F4);border:none;}
+  .sidenav .sb-ft .k{font-size:11px;color:#666C7D;font-weight:700;}
+  .sidenav .sb-ft .v{font-size:19px;font-weight:900;color:var(--brand);margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.3px;}
+  .sidenav .sb-ft .bar{height:6px;border-radius:3px;background:#FCFCFD;overflow:hidden;margin-top:9px;}
+  .sidenav .sb-ft .bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--brand);transition:width .35s ease;}
+  .maincol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;overflow:hidden;
+    background:var(--card,#FCFCFD);border:1px solid var(--line);border-radius:20px;
+    box-shadow:0 4px 12px rgba(29,32,42,.07);}
+  @media(max-width:760px){
+    .shell{padding:0;gap:0;}
+    .sidenav{flex:0 0 56px;width:56px;border-radius:0;border:none;box-shadow:none;}
+    .sidenav .sb-hd,.sidenav .sb-ft{display:none;}
+    .sidenav .sb-list{padding:6px 4px;}
+    .sidenav .sb-item .nm{display:none;}
+    .sidenav .sb-item{justify-content:center;padding:9px 0;}
+    .sidenav .sb-item .bd{position:absolute;top:3px;right:3px;min-width:15px;height:15px;font-size:9px;padding:0 3px;}
+    .maincol{border-radius:0;border:none;box-shadow:none;}
+  }
+  /* ===== 顶栏搜索 / 通知 / 用户（2026-12-22 工作台框架 · 设计稿浅色版）===== */
+  .topsearch{position:relative;flex:0 0 auto;}
+  .topsearch input{
+    width:230px;border:1px solid var(--ab-line,#FCFCFD);border-radius:18px;padding:8px 13px;
+    font-size:12px;background:var(--ab-pill,#F1F2F4);color:var(--ab-txt,#1D202A);outline:none;transition:.16s;
+    font-family:inherit;box-shadow:none;
+  }
+  .topsearch input::placeholder{color:var(--ab-mut,#666C7D);}
+  .topsearch input:focus{border-color:var(--ab-fg,#1249FD);background:var(--ab-card,#FCFCFD);width:250px;
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--ab-fg,#1249FD) 14%,transparent);}
+  /* ⌘K 角标 */
+  .topsearch .kbd{
+    position:absolute;right:9px;top:50%;transform:translateY(-50%);
+    font-size:11px;font-weight:800;color:var(--ab-mut,#666C7D);pointer-events:none;
+    border:1px solid var(--ab-line,#FCFCFD);border-radius:5px;padding:1px 5px;line-height:1.4;
+    font-family:"SF Mono",Consolas,monospace;
+  }
+  .topsearch input:focus+.kbd{opacity:0;}
+  .topsearch .pop{
+    display:none;position:absolute;top:calc(100% + 8px);right:0;width:300px;max-height:340px;overflow:auto;
+    background:var(--card,#fff);border:1px solid var(--line);border-radius:11px;
+    box-shadow:0 12px 30px rgba(15,23,42,.16);padding:7px;z-index:400;
+  }
+  .topsearch .pop.show{display:block;}
+  .topsearch .pop .r{
+    display:block;width:100%;text-align:left;border:none;background:transparent;border-radius:7px;
+    padding:6px 8px;font-size:12.5px;color:var(--txt);cursor:pointer;font-family:inherit;
+  }
+  .topsearch .pop .r:hover{background:var(--soft);}
+  .topsearch .pop .r .m{font-size:11px;color:var(--muted);margin-top:2px;}
+  .topsearch .pop .none{padding:10px;text-align:center;color:var(--muted);font-size:12px;}
+  /* 铃铛：设计稿为 36×36 圆角方形浅底按钮（不是圆形） */
+  .bellbtn{
+    position:relative;border:1px solid var(--ab-line,#FCFCFD);border-radius:12px;
+    background:var(--ab-pill,#F1F2F4);
+    width:36px;height:36px;cursor:pointer;font-size:15px;line-height:1;flex:0 0 auto;transition:.16s;
+    display:inline-flex;align-items:center;justify-content:center;padding:0;
+    box-shadow:none;
+  }
+  .bellbtn:hover{filter:brightness(.97);}
+  .bellbtn .bic{display:inline-flex;align-items:center;justify-content:center;}
+  .bellbtn .bic .wbi{display:block;}
+  .bellbtn .bdot{
+    position:absolute;top:3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;
+    background:#E98181;color:#fff;font-size:10px;font-weight:800;
+    display:inline-flex;align-items:center;justify-content:center;
+    box-shadow:0 2px 6px rgba(29,32,42,.22);border:1.5px solid var(--ab-card,#FCFCFD);
+  }
+  /* 用户：头像 + 姓名/角色两行（设计稿：36×36 蓝→红渐变圆 + 深色字） */
+  .userchip{display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:0 0 0 2px;}
+  .userchip .ava{
+    width:36px;height:36px;border-radius:18px;
+    background:linear-gradient(90deg,#1249FD,#F15027);
+    color:#FCFCFD;
+    display:inline-flex;align-items:center;justify-content:center;font-size:16px;font-weight:900;flex:0 0 auto;
+    box-shadow:0 3px 10px color-mix(in srgb,var(--brand) 34%,transparent),inset 0 1px 0 rgba(255,255,255,.32);
+  }
+  .userchip .uinfo{display:flex;flex-direction:column;line-height:1.24;}
+  .userchip .uname{font-size:13px;font-weight:800;color:var(--ab-txt,#1D202A);white-space:nowrap;}
+  .userchip .urole{font-size:10px;font-weight:600;color:var(--ab-mut,#666C7D);white-space:nowrap;}
+  @media(max-width:1000px){.userchip .uinfo{display:none;}}
+  @media(max-width:900px){.topsearch input{width:130px;}}
+  @media(max-width:760px){.topsearch{display:none;}}
+
+  /* 窄屏：入口太多时横向滑动，别把顶栏挤爆（手机默认进「📱 手机版」） */
 @media(max-width:600px){
   .tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:52vw;}
   .tabs .tab{flex:0 0 auto;white-space:nowrap;}
@@ -124,17 +306,25 @@
 }
 </style>
   <!-- ★ 2026-12-18：皮肤脚本移到 load 后动态加载（110KB 不再阻塞发货页首屏，慢网省 ~12s） -->
+<!-- 工作台 3D 立体图标库：必须在 head 同步加载，否则 sbRender/sbLogo 执行时 window.WBIcons 还不存在 -->
+<script src="workbench-icons.js?v=20261222c&h=34ef6bca"></script>
 </head>
 <body>
   <div class="appbar">
-    <div class="logo"><span class="dot"></span>铸运通发货协作系统</div>
+    <div class="logo"><span class="dot"></span><span class="lgo-txt">铸运通发货协作系统</span></div>
+    <!-- 立体 3D Logo（设计稿：中英双行） -->
+    <div id="wbLogo"></div>
+    <!-- 工作台外壳标记（供主题库按钮切换浅色/玻璃样式） -->
+    <div id="wbShellMark" hidden></div>
     <div class="tabs">
-      <button class="tab active" data-page="发货计划系统.html">📋 发货计划</button>
+      <button class="tab active" data-page="协作总览.html">🏠 协作总览</button>
+      <button class="tab" data-page="发货计划系统.html">📋 发货计划</button>
       <button class="tab" data-page="发货计划系统.html?m=1" title="手机版：完整编辑功能，登录同一账号与电脑版实时同步；双指捏合可放大缩小">📱 手机版</button>
       <button class="tab" data-page="仪表盘.html">📊 仪表盘</button>
       <button class="tab" data-page="物料数据库.html">📦 物料数据库</button>
       <button class="tab" data-page="数据急救.html" title="数据急救：找回误删 / 误覆盖的数据（系统自动留的快照）">🚑 数据急救</button>
     </div>
+    <button class="morebtn" id="moreBtn" type="button" title="展开更多工具入口">⋯ 更多</button>
     <button class="btn" id="loginBtn">🔑 登录</button>
     <div class="spacer"></div>
     <div class="store" id="storeMeter">
@@ -143,7 +333,31 @@
       <div class="pop" id="storePop"></div>
     </div>
     <div class="clock" id="clock"><span class="date"></span><span class="sep">|</span><span class="time"></span></div>
+    <!-- 在线状态指示（设计稿：品牌蓝圆点 + 「系统在线 · 实时同步」） -->
+    <div class="cap" title="系统运行状态"><span class="cdot pulse"></span><span id="wbOnline">系统在线 · 实时同步</span></div>
     <button class="btn" id="backupBtn">💾 数据备份</button>
+    <!-- 公司品牌角标槽位（brand.js 注入）
+         ★ 2026-12-22：按 12 号设计稿，本外壳顶栏右侧只有「主题 / 搜索 / 铃铛 / 头像」，
+           左侧已有 3D 立方体 Logo + 「铸运通」字标；深色霓虹的 HIGHLY 海立角标压在这条
+           浅色顶栏上会溢出到顶栏上方（还正好压住铃铛），既与设计稿不符、也破坏排版。
+           所以这里显式关掉（data-brandlogo="off"），角标只保留在深色页面
+           （内部大屏 / 门口大屏 / 扫码 / 司机端 / viewer）。 -->
+    <span id="brandSlot" data-brandlogo="off" hidden></span>
+    <!-- 顶栏搜索：客户 / 车 / 单号 -->
+    <div class="topsearch">
+      <input type="search" id="topSearch" placeholder="搜索客户 / 型号 / 单号" autocomplete="off">
+      <span class="kbd">⌘K</span>
+      <div class="pop" id="topSearchPop"></div>
+    </div>
+    <!-- 通知铃铛：未完成趟数 -->
+    <button class="bellbtn" id="bellBtn" type="button" title="未完成发货提醒">
+      <span class="bic">🔔</span><span class="bdot" id="bellDot" hidden>0</span>
+    </button>
+    <!-- 用户头像 -->
+    <div class="userchip" id="userChip" title="当前登录">
+      <span class="ava" id="userAva">张</span>
+      <span class="uinfo"><span class="uname" id="userName">未登录</span><span class="urole" id="userRole">访客</span></span>
+    </div>
     <div class="bpanel" id="bpanel">
       <div class="ttl">数据备份与恢复</div>
       <div class="brow"><button class="bbtn" id="rescueBtn" style="border-color:#fca5a5;color:#dc2626;">🚑 数据急救（找回误删）</button></div>
@@ -153,6 +367,17 @@
       <div class="brow info" id="lastBk">尚未导出过备份</div>
     </div>
   </div>
+  <div class="shell">
+    <aside class="sidenav">
+      <div class="sb-hd"><div class="t">工作台</div></div>
+      <div class="sb-list" id="sbList"></div>
+      <div class="sb-ft">
+        <div class="k">今日在途吨位</div>
+        <div class="v" id="sbTon">—</div>
+        <div class="bar"><i id="sbTonBar"></i></div>
+      </div>
+    </aside>
+    <div class="maincol">
   <div class="stage">
     <iframe id="frame" class="frame" src="about:blank"></iframe>
     <iframe id="frame2" class="frame hide"></iframe>
@@ -161,6 +386,8 @@
       <div class="bar"><i></i></div>
       <div class="msg" id="skelMsg">正在加载页面…</div>
       <button class="retry" id="skelRetry" type="button">加载有点慢，点此重试</button>
+    </div>
+  </div>
     </div>
   </div>
   <div class="toast" id="toast"></div>
@@ -233,6 +460,9 @@
   let curPage="";
   function curFrame(){ return (frame2 && !frame2.classList.contains("hide")) ? frame2 : frame; }
   function switchTo(page){
+    /* ★ 记录当前页（供左导航高亮用）。必须放在最前面：
+       冷启动时 switchTo 早于 SBMENU 赋值，这里只存字符串，后面再回查模块。 */
+    try{ window.SB_CUR_PAGE = String(page||''); }catch(e){}
     const target=isMain(page)?frame:frame2, other=isMain(page)?frame2:frame;
     const reused=target.getAttribute("data-page")===page;
     if(!reused){                                        // ★ 同一页绝不重新设置 src
@@ -250,6 +480,18 @@
       else document.documentElement.removeAttribute("data-fs-shell-off");
     }catch(e){}
     tabs.forEach(t=>t.classList.toggle("active",t.dataset.page===page));
+    /* 左导航高亮同步（工作台框架）：按模块归属映射，不做模糊匹配 */
+    try{
+      const hit = SB_HL[page] || page;
+      const mod = (typeof SBMENU!=='undefined' && SBMENU) ? SBMENU.filter(m=>m.page===hit||m.id===hit)[0] : null;
+      const items=document.querySelectorAll('.sb-item');
+      for(let i=0;i<items.length;i++){
+        const it=items[i];
+        const byId = mod && it.getAttribute('data-sbid')===mod.id;
+        const byPage = it.getAttribute('data-sbpage')===hit;
+        it.classList.toggle('on', !!(byId||byPage));
+      }
+    }catch(e){}
     try{ if(page!=="数据急救.html") localStorage.setItem("last_client_tab",page); }catch(e){}   // 急救页只是工具页，别让它成为"上次打开的页"
     /* ★ 复用 iframe 后页面不再重载：主动派发一次 focus，触发子页已有的「切回来刷新数据」
        逻辑（发货计划：物料库拉最新；仪表盘：render 重绘），避免看到别的页改过的旧数据。 */
@@ -273,12 +515,238 @@
   tabs.forEach(t=>t.addEventListener("click",()=>switchTo(t.dataset.page)));
   /* ★ 冷启动只加载一次：先算出目标页，再交给 switchTo */
   (function(){
-    let last="", start="发货计划系统.html";
+    let last="", start="协作总览.html";
     try{ last=localStorage.getItem("last_client_tab")||""; }catch(e){}
     if(last && PAGES.indexOf(last)>=0) start=last;
     else if(Math.min(innerWidth,innerHeight)<=480) start="发货计划系统.html?m=1";  // 手机首次默认进手机版（用户上次主动选过别的页就不覆盖）
     switchTo(start);
   })();
+
+  /* ===== 工作台框架初始化 =====
+     ★ 必须在 SBMENU / SB_MORE 赋值之后调用：那些是 var 声明（提升为 undefined），
+     赋值语句在下方的定义块里；提前调用会拿到 undefined，.map 直接抛错、整段脚本停摆。 */
+
+  /* ===================== 工作台左侧导航（2026-12-22）=====================
+     设计稿里的左导航 9 个模块，全部接真实页面；数字徽标取真实业务数据
+     （待发计划单数 / 在途车辆数），不是写死的假数字。
+     大屏类（内部大屏 / 门口大屏）保持 target=_blank 另开窗口 —— 大屏要全屏展示，
+     塞进 iframe 会被压扁，这是原有行为，这里不改。
+
+     ★ 注意声明顺序：SBMENU 用 var（不是 const）—— const 不会提升，
+     上面 sbRender() 调用时若在 TDZ 区间会直接抛错、整段脚本停摆。
+     var 会被提升为 undefined，但函数体在调用时才求值 SBMENU，那时已赋值。 */
+  /* 模块归属映射表：左导航高亮用。放在全局，供 switchTo 与 sbRender 共用。 */
+  var SB_HL = {
+    '协作总览.html':'协作总览.html',
+    '发货计划系统.html':'发货计划系统.html',
+    '发货计划系统.html?m=1':'发货计划系统.html',
+    '仪表盘.html':'仪表盘.html',
+    '物料数据库.html':'物料数据库.html',
+    '数据急救.html':'数据急救.html',
+    '账号管理.html':'账号管理.html',
+    '皮肤管理.html':'账号管理.html',
+    '数据透析.html':'账号管理.html',
+    'viewer.html':'viewer.html'
+  };
+  var SBMENU = [
+    { id:'ov',    ic:'home',   nm:'协作总览',   page:'协作总览.html' },
+    { id:'plan',  ic:'plan',   nm:'发货计划',   page:'发货计划系统.html', badge:'plan' },
+    { id:'prog',  ic:'prog',   nm:'发货进度',   page:'物流大屏.html',      badge:'prog', blank:1 },
+    { id:'car',   ic:'truck',  nm:'车辆调度',   page:'物流大屏.html',      badge:'car',  blank:1 },
+    { id:'inner', ic:'screen', nm:'内部物流大屏', page:'物流大屏.html',      blank:1 },
+    { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1 },
+    { id:'coop',  ic:'coop',   nm:'客户协同',   page:'viewer.html' },
+    { id:'rep',   ic:'chart',  nm:'报表中心',   page:'仪表盘.html' },
+    { id:'set',   ic:'set',    nm:'系统设置',   page:'账号管理.html' }
+  ];
+  /* 左侧导航的「客户协同」走查看页；「系统设置」下挂多个真实页面，
+     用一个二级下拉承载，避免左导航塞十几个入口 */
+  var SB_MORE = [
+    { nm:'物料数据库', page:'物料数据库.html' },
+    { nm:'数据急救',   page:'数据急救.html' },
+    { nm:'皮肤管理',   page:'皮肤管理.html' },
+    { nm:'数据透析',   page:'数据透析.html' }
+  ];
+  function sbRender(){
+    const box = $('sbList'); if(!box) return;
+    const IC = (window.WBIcons && window.WBIcons.svg) ? window.WBIcons.svg : function(){ return ''; };
+    box.innerHTML = SBMENU.map(m =>
+      '<button class="sb-item" type="button" data-sbpage="'+m.page+'" data-sbid="'+m.id+'"'+(m.blank?' data-blank="1"':'')+'>' +
+      '<span class="ic">'+IC(m.ic,22)+'</span><span class="nm">'+m.nm+'</span>' +
+      (m.badge?'<span class="bd" id="sbBadge-'+m.badge+'" hidden>0</span>':'') +
+      '</button>'
+    ).join('');
+    box.addEventListener('click', e=>{
+      const btn = e.target.closest ? e.target.closest('[data-sbpage]') : null;
+      if(!btn) return;
+      const page = btn.getAttribute('data-sbpage');
+      if(btn.getAttribute('data-blank')==='1'){ window.open(page,'_blank'); return; }
+      switchTo(page);
+    });
+    /* ★ 首屏 switchTo 早于 sbRender 执行（导航按钮还没渲染出来），高亮会落空。
+       这里渲染完立刻补同步一次，保证首屏就有「选中态渐变胶囊」。
+       当前页从 switchTo 记录的 SB_CUR_PAGE 取，并回查 SBMENU 找到对应模块 id ——
+       这样即使加载的是页面副本（如预览的 _preview_overview.html），也能正确高亮。 */
+    try{
+      const cur = String(window.SB_CUR_PAGE || '协作总览.html');
+      const cur2 = cur.replace(/_preview_/g,'').replace(/^_/,'');
+      const hit = SB_HL[cur] || SB_HL[cur2] || cur;
+      /* 回查模块：data-sbpage 或模块 id 都能命中 */
+      const mod = SBMENU.filter(m => m.page===hit || m.id===hit)[0];
+      const items = box.querySelectorAll('.sb-item');
+      for(let i=0;i<items.length;i++){
+        const it = items[i];
+        const byId = mod && it.getAttribute('data-sbid')===mod.id;
+        const byPage = it.getAttribute('data-sbpage')===hit;
+        it.classList.toggle('on', !!(byId || byPage));
+      }
+    }catch(e){}
+  }
+  /* 数字徽标：真实数据 —— 待发计划单数 / 在途车辆数 */
+  function sbBadges(){
+    const set=(id,v)=>{ const el=$('sbBadge-'+id); if(!el) return; el.hidden=!v; el.textContent=v>99?'99+':String(v); };
+    let plan=0, car=0, ton=0;
+    try{
+      const recs = JSON.parse(localStorage.getItem('shipping_plans_v1')||'[]');
+      const prog = JSON.parse(localStorage.getItem('shipping_progress_v1')||'{}');
+      const today = (function(){ const d=new Date(); const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); })();
+      (recs||[]).forEach(rec=>{
+        const groups={};
+        ((rec&&rec.rows)||[]).forEach(r=>{
+          const k=(r.customer||'')+'|'+(r.shipdate||'');
+          if(!groups[k]) groups[k]={customer:r.customer,shipdate:r.shipdate,ton:0};
+          groups[k].ton += (parseFloat(r.ton)||0)+(parseFloat(r.cwt)||0);
+        });
+        Object.keys(groups).forEach(k=>{
+          const g=groups[k];
+          if(String(g.shipdate||'').slice(0,10)!==today) return;
+          plan++;
+          ton += g.ton;
+          const rk = (rec.id!=null? 'i'+rec.id : (rec.no? 'n'+rec.no : ''));
+          const c = (prog[rk]||{})[k]||{};
+          const done = (c.s>=3 && c.car>=1);
+          if(!done) car++;
+        });
+      });
+    }catch(e){}
+    set('plan',plan); set('prog',plan); set('car',car);
+    const t=$('sbTon'); if(t) t.textContent = (Math.round(ton*10)/10).toFixed(1)+' t';
+    const bar=$('sbTonBar'); if(bar) bar.style.width=Math.min(100, ton>0?Math.round(ton/60*100):0)+'%';
+  }
+
+  /* ===================== 顶栏搜索 / 通知 / 用户 ===================== */
+  function sbTopSearch(){
+    const inp=$('topSearch'), pop=$('topSearchPop');
+    if(!inp||!pop) return;
+    function close(){ pop.classList.remove('show'); }
+    function run(){
+      const q=(inp.value||'').trim().toLowerCase();
+      if(!q){ close(); return; }
+      let rows=[];
+      try{
+        const recs=JSON.parse(localStorage.getItem('shipping_plans_v1')||'[]');
+        const seen={};
+        (recs||[]).forEach(rec=>{
+          ((rec&&rec.rows)||[]).forEach(r=>{
+            const cust=String(r.customer||''), no=String(rec.no||'');
+            const model=String(r.model||'');
+            if(!cust&&!no&&!model) return;
+            if(cust.toLowerCase().indexOf(q)<0 && no.toLowerCase().indexOf(q)<0 && model.toLowerCase().indexOf(q)<0) return;
+            const key=cust+'|'+no;
+            if(seen[key]) return; seen[key]=1;
+            rows.push({ cust:cust, no:no, model:model, date:String(r.shipdate||'') });
+          });
+        });
+      }catch(e){}
+      rows=rows.slice(0,20);
+      if(!rows.length){ pop.innerHTML='<div class="none">没找到匹配的客户 / 单号</div>'; }
+      else{
+        pop.innerHTML = rows.map(r =>
+          '<button class="r" type="button" data-no="'+esc(r.no)+'"><div>'+esc(r.cust||'（未填客户）')+
+          (r.model?' · '+esc(r.model):'')+'</div><div class="m">单号 '+esc(r.no||'—')+(r.date?' · 发货日期 '+esc(r.date):'')+'</div></button>'
+        ).join('');
+      }
+      pop.classList.add('show');
+    }
+    inp.addEventListener('input', run);
+    inp.addEventListener('focus', function(){ if(inp.value.trim()) run(); });
+    document.addEventListener('click', e=>{
+      if(!pop.contains(e.target) && e.target!==inp) close();
+    });
+    pop.addEventListener('click', e=>{
+      const b=e.target.closest ? e.target.closest('[data-no]') : null;
+      if(!b) return;
+      close(); inp.value='';
+      switchTo('发货计划系统.html');
+    });
+  }
+  function sbBell(){
+    const btn=$('bellBtn'); if(!btn) return;
+    /* 设计稿：铃铛用 3D 立体图标（不是 emoji） */
+    try{
+      const bic=btn.querySelector('.bic');
+      if(bic && window.WBIcons && window.WBIcons.bell) bic.innerHTML = window.WBIcons.bell(18);
+    }catch(e){}
+    btn.onclick=()=>{
+      switchTo('协作总览.html');
+      setTimeout(()=>{ try{ const f=curFrame(); const d=f.contentDocument; const a=d&&d.getElementById('wbAlerts'); if(a&&a.scrollIntoView) a.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} }, 700);
+    };
+  }
+  function sbUser(){
+    const chip=$('userChip'), ava=$('userAva'), nm=$('userName'), rl=$('userRole');
+    if(!chip) return;
+    function paint(){
+      let name='', role='';
+      try{
+        const s=(window.Auth&&Auth.getSession)?Auth.getSession():null;
+        if(s){ name=s.name||''; }
+      }catch(e){}
+      try{
+        const raw=localStorage.getItem('staff_users_v1');
+        if(raw&&name){ const us=JSON.parse(raw); const u=(us&&us.users||us||[]).find(x=>x&&x.name===name); if(u&&u.role) role=u.role; }
+      }catch(e){}
+      if(!name) name=(window.Auth&&Auth.currentName)?Auth.currentName():'';
+      if(!name) name='未登录';
+      ava.textContent=name.charAt(0)||'·';
+      /* 设计稿：头像右侧两行 —— 姓名 / 角色 */
+      nm.textContent = name;
+      if(rl) rl.textContent = role || (name==='未登录' ? '访客' : '成员');
+      chip.title='当前登录：'+name+(role?(' · '+role):'');
+    }
+    paint();
+    window.addEventListener('storage', paint);
+    setTimeout(paint, 400);
+    try{ document.addEventListener('auth:changed', paint); }catch(e){}
+  }
+  /* 顶栏立体 Logo（设计稿：中英双行 + 3D 图标） */
+  function sbLogo(){
+    const box=$('wbLogo'); if(!box) return;
+    if(window.WBIcons&&window.WBIcons.logo) box.innerHTML = window.WBIcons.logo(36);
+    /* 标记外壳页：主题库按钮据此切换玻璃样式 */
+    try{ document.body.classList.add('wb-shell'); }catch(e){}
+  }
+
+  /* ===== 工作台框架初始化（SBMENU / SB_MORE 赋值完成后再跑）===== */
+  sbRender(); sbLogo(); sbTopSearch(); sbBell(); sbUser(); sbBadges();
+  /* 「更多工具」下拉：主导航在左侧，这里收起横向 tabs，把空间让给搜索/通知/头像 */
+  (function(){
+    const mb=$('moreBtn'), ts=$('tabs');
+    if(!mb||!ts) return;
+    mb.onclick=function(e){
+      e.stopPropagation();
+      ts.classList.toggle('show');
+      mb.textContent = ts.classList.contains('show') ? '⋯ 收起' : '⋯ 更多';
+    };
+    document.addEventListener('click',function(e){
+      if(!ts.classList.contains('show')) return;
+      if(ts.contains(e.target)||mb.contains(e.target)) return;
+      ts.classList.remove('show'); mb.textContent='⋯ 更多';
+    });
+  })();
+  setInterval(function(){ if(!document.hidden) sbBadges(); }, 5000);
+  window.addEventListener('storage', function(e){ if(e && (e.key==='shipping_plans_v1'||e.key==='shipping_progress_v1')) sbBadges(); });
+  /* 数据变化后刷新左导航徽标（云端同步落地 / 子页改了数据） */
+  try{ frame.addEventListener('load', function(){ setTimeout(sbBadges, 400); }); frame2.addEventListener('load', function(){ setTimeout(sbBadges, 400); }); }catch(e){}
 
   // ===================== 本机存储水位（与发货计划页同一套口径）=====================
   const STORE_LIMIT = 5242880;
@@ -426,11 +894,13 @@
   // 顶部导航栏动态时钟（精确到秒）
   (function(){
     function pad(n){return String(n).padStart(2,"0");}
+    const WD=["日","一","二","三","四","五","六"];
     function updateClock(){
       const clock=$("clock"); if(!clock) return;
       const now=new Date();
       const dateEl=clock.querySelector(".date"), timeEl=clock.querySelector(".time");
-      const ds=now.getFullYear()+"/"+pad(now.getMonth()+1)+"/"+pad(now.getDate());
+      /* 设计稿格式：2026-12-22 周二 */
+      const ds=now.getFullYear()+"-"+pad(now.getMonth()+1)+"-"+pad(now.getDate())+" 周"+WD[now.getDay()];
       const ts=pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
       if(dateEl && dateEl.textContent!==ds) dateEl.textContent=ds;   // ★ 值没变就不动 DOM
       if(timeEl && timeEl.textContent!==ts) timeEl.textContent=ts;
@@ -568,12 +1038,27 @@
   frame.addEventListener("load",onFrameLoad);
   frame2.addEventListener("load",onFrameLoad);
 
+  /* ===== 把外壳能力暴露给子页（工作台框架）=====
+     协作总览页要跳「发货计划」「内部物流大屏」，子页要能反过来指挥外壳切页。
+     同源 iframe，直接挂 window 上即可，不用 postMessage。 */
+  window.PMShell = {
+    switchTo: function(page){ try{ switchTo(page); }catch(e){} },
+    toast: toast,
+    refreshBadges: function(){ try{ sbBadges(); }catch(e){} }
+  };
+
+  /* ★ 2026-12-22 工作台框架：协作总览页自带完整顶栏语义时，把外壳顶栏让位。
+     只对「协作总览.html」生效 —— 它是内容页（无自有 appbar），保持外壳顶栏常驻。
+     这里做的是「子页自带的 .appbar/.nav 一律隐藏」的老逻辑之外的一个例外开关，
+     供将来内容页需要整屏时使用；当前默认不启用，避免影响现有子页。 */
+
   function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),1800);}
 </script>
 <script src="auth.js?v=20260930a"></script>
 <script>if(window.Auth)Auth.guard();</script>
   <script src="staff-admin.js?v=20260924a"></script>
-<script src="brand.js?v=8"></script>
+<script src="brand.js?v=8&h=128ec402"></script>
+<!-- 工作台 3D 立体图标库：必须在 head 同步加载，否则 sbRender/sbLogo 执行时 window.WBIcons 还不存在 -->
 <!-- ★ 2026-12-18 根治「进去卡」：注册本地缓存 SW（一次覆盖全站）+ 皮肤脚本延后 -->
 <script>
 (function(){
@@ -600,5 +1085,7 @@
   },{once:true});
 })();
 </script>
+<script src="theme-palette.js?v=20261222f&h=967d6c9e"></script>
+<!-- 工作台 3D 立体图标库（顶栏 Logo + 左导航 9 枚彩色图标） -->
 </body>
 </html>
