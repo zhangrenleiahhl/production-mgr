@@ -152,6 +152,16 @@
       s += '.bbtn:hover{background:' + shSoft + ';}';
       s += '.skel{background:' + cd + ';}';
     }
+    /* ★ 2026-12-23 全站按钮 3D 圆润 + 标题统一加粗（暗屏页不套；协作总览设计稿 .wb-btn 已有 3D 不覆盖） */
+    if (!isDarkScreen()) {
+      var _btn = 'button:not(.wb-btn):not(.tp-btn):not(.tp-x):not(.tp-card):not(.tp-reset):not(.fold-btn),.btn:not(.wb-btn),.bbtn:not(.wb-btn),.tab:not(.wb-btn)';
+      s += _btn + '{border-radius:11px!important;box-shadow:0 3px 0 rgba(15,23,42,.20),0 6px 12px rgba(15,23,42,.13);transition:transform .12s,box-shadow .12s,background-color .15s;}';
+      s += _btn + ':hover{transform:translateY(-1px);box-shadow:0 4px 0 rgba(15,23,42,.20),0 8px 14px rgba(15,23,42,.16);}';
+      s += _btn + ':active{transform:translateY(2px);box-shadow:0 1px 0 rgba(15,23,42,.20),0 2px 4px rgba(15,23,42,.12);}';
+      s += '.btn-primary:not(.wb-btn),button.primary:not(.wb-btn){box-shadow:0 3px 0 var(--tp-brand-d,' + bd + '),0 6px 12px rgba(18,73,253,.26)!important;}';
+      s += '.copy-code,.del-x,.ins-x{border-radius:6px!important;box-shadow:0 2px 0 rgba(15,23,42,.22),0 3px 6px rgba(15,23,42,.14);}';
+      s += 'h1,h2,h3,h4,.doc-head .t,.card h2,.card .hd,.wb-card .hd,.topbar .title,.appbar .brand,.tbl thead th{font-weight:800!important;}';
+    }
     return s;
   }
 
