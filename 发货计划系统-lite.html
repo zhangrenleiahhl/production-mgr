@@ -553,7 +553,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
      原规则保留 font-size:14px 供自动字号逻辑参考，这里用后置规则统一收小一档。 */
   .tbl td input,.tbl td textarea{font-size:12px;}
 
-  .tbl tbody td.col-idx{font-size:8.5px;padding:2px 0;}  /* 序号字号缩小一档，保证三位数在窄屏也完整 */
+  .tbl tbody td.col-idx{font-size:8px;padding:2px 0;}  /* 序号字号缩小一档，保证三位数在窄屏也完整 */
 
   .tbl td textarea{resize:none;overflow:hidden;font-family:inherit;padding:2px 3px;white-space:pre-wrap;word-break:break-word;display:block;text-align:center;}
 
@@ -624,21 +624,21 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .col-check{width:3%;text-align:center;vertical-align:middle;padding:0!important;}
 
-  .row-check{width:16px;height:16px;margin:0 auto;padding:0;cursor:pointer;accent-color:#2563eb;display:block;}
+  .row-check{width:11px;height:11px;margin:0 auto;padding:0;cursor:pointer;accent-color:#2563eb;display:block;}
   .day-check{width:17px;height:17px;margin:3px auto 1px;padding:0;cursor:pointer;accent-color:#16a34a;display:block;}  /* 一键勾选本日 */
   td.col-check{vertical-align:top;}
 
-  #checkAll{width:16px;height:16px;margin:0 auto;padding:0;cursor:pointer;accent-color:#2563eb;display:block;}
+  #checkAll{width:11px;height:11px;margin:0 auto;padding:0;cursor:pointer;accent-color:#2563eb;display:block;}
 
   .hide-col{width:0!important;max-width:0!important;padding:0!important;border:0!important;overflow:hidden;visibility:hidden;white-space:nowrap;font-size:0;line-height:0;}
 
   .hide-col input,.hide-col textarea{display:none!important;}
 
-  .tbl th:nth-child(1),.tbl tbody td:nth-child(1){width:2%;}    /* 序号（列宽保底容纳三位数，改缩字号与状态竖条） */
+  .tbl th:nth-child(1),.tbl tbody td:nth-child(1){width:1.8%;}  /* 序号（缩到 1.8%，三位数刚好放下） */
 
-  .tbl th:nth-child(2),.tbl tbody td:nth-child(2){width:2%;}    /* 勾选 */
+  .tbl th:nth-child(2),.tbl tbody td:nth-child(2){width:1.4%;}  /* 勾选（复选框同步缩小到 12px） */
 
-  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:7%;}    /* 发货日期（再缩至 7%，日期字号与图标同步压缩保证显示全） */
+  .tbl th:nth-child(3),.tbl tbody td:nth-child(3){width:8.2%;}  /* 发货日期（接收序号与勾选匀出的宽度） */
 
   .tbl th:nth-child(4),.tbl tbody td:nth-child(4){width:10%;}   /* 送达方（原客户） */
 
@@ -652,7 +652,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl th:nth-child(9),.tbl tbody td:nth-child(9){width:5%;}    /* 箱数（加宽保证一位小数完整显示） */
 
-  .tbl th:nth-child(10),.tbl tbody td:nth-child(10){width:7.5%;}  /* 时效要求（匀出 0.5%） */
+  .tbl th:nth-child(10),.tbl tbody td:nth-child(10){width:7.1%;}  /* 时效要求（匀出 0.4% 给发货日期，17 列合计保持 100%） */
 
   .tbl th:nth-child(11),.tbl tbody td:nth-child(11){width:5%;}  /* 箱重T */
 
