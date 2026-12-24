@@ -18,6 +18,19 @@
      h     旧「姓名+口令」登录用的口令哈希 —— 现在登录已不走这条，
            保留只为兼容/回退，**平时不需要再维护**
 
+     post  这个人**在公司里的岗位**（2026-12-24 新增）—— 只做展示用，
+           显示在「账号管理」页的「岗位」那一列；**不影响任何权限**（权限只看 ops）。
+           岗位取值（2026-12-24 老板确认）：
+             老板         —— 张仁磊（管理员）
+             计划交付     —— 7 人计划交付岗：陈昌平 吴爱红 贾春雷 黄鑫 周霞 胡开龙 赵兵
+             叉车发货     —— 汤兴国 丁俊 范明奇 张永洋 傅皓楠 沈梅梅
+             叉车发货主管 —— 张敬明
+             计划物资部长 —— 蔡磊
+             仓储物流主管 —— 欧成义
+             品质质保     —— 仲崇雨
+           ★ 离职人员**从这里删掉整行**（同时把 staff-secrets.js 里那行也删掉，
+             并把 ver 换一个新值 —— 否则他手机上"记住了"的旧会话还活着）。
+
      ops   这个人**只能点哪几步**（2026-09-24 起按人分工）—— 五个动作码，
            对应扫码页上的五个按钮：
              "hh"   货好        工序 0 → 1
@@ -38,27 +51,26 @@
 window.STAFF = {
   salt: "hg-fhjd-2026-09",
   days: 365,   /* 免登录一年：登录一次长期有效（换名单/换口令仍由 ver 一键踢下线） */
-  ver: "v2026-09-24a",   // ★ 2026-09-24：加蔡磊（18251560109，全流程四步）→ 旧会话全部作废，重登一次
+  ver: "v2026-12-24a",   // ★ 2026-12-24：删除离职人员（张勇）+ 新增岗位字段 → 旧会话全部作废，全员重登一次
   adminPhone: "16655052098",   // ★ 管理员（老板）手机号 —— 只有这个号登录后才看得到「账号管理」入口
   users: [
-    { id: "张仁磊", name: "张仁磊", phone: "16655052098", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done", "bz"] },
-    { id: "贾春雷", name: "贾春雷", phone: "15952496025", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "周霞",   name: "周霞",   phone: "18956521621",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "黄鑫",   name: "黄鑫",   phone: "18226468886", h: "dc2802a9192802b74de92faab0231762657724ff2579de1412cc3ddd93205dd3", ops: ["hh"] },
-    { id: "陈昌平", name: "陈昌平", phone: "18056559907", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "赵兵",   name: "赵兵",   phone: "18315539003",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "胡开龙", name: "胡开龙", phone: "18895558184",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "吴爱红", name: "吴爱红", phone: "15256260009", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"] },
-    { id: "张敬明", name: "张敬明", phone: "19355534707", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "张勇",   name: "张勇",   phone: "13731980421", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "汤兴国", name: "汤兴国", phone: "18156564992", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "丁俊",   name: "丁俊",   phone: "13705652489", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "范明奇", name: "范明奇", phone: "18056557227", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "张永洋", name: "张永洋", phone: "18856539061", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "傅皓楠", name: "傅皓楠", phone: "18855510603", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "沈梅梅", name: "沈梅梅", phone: "18656519897", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "蔡磊",   name: "蔡磊",   phone: "18251560109", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"] },
-    { id: "欧成义", name: "欧成义", phone: "15705659960", h: "dc2802a9192802b74de92faab0231762657724ff2579de1412cc3ddd93205dd3", ops: ["hh"] },
-    { id: "仲崇雨", name: "仲崇雨", phone: "13195550629", h: "ed24350b316a0ecbbc176c7fffd9217712c3a5ecb15500d09a5cd234b99e28ff", ops: ["bz"] }
+    { id: "张仁磊", name: "张仁磊", phone: "16655052098", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done", "bz"], post: "老板" },
+    { id: "贾春雷", name: "贾春雷", phone: "15952496025", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "周霞",   name: "周霞",   phone: "18956521621",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "黄鑫",   name: "黄鑫",   phone: "18226468886", h: "dc2802a9192802b74de92faab0231762657724ff2579de1412cc3ddd93205dd3", ops: ["hh"], post: "计划交付" },
+    { id: "陈昌平", name: "陈昌平", phone: "18056559907", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "赵兵",   name: "赵兵",   phone: "18315539003",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "胡开龙", name: "胡开龙", phone: "18895558184",            h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "吴爱红", name: "吴爱红", phone: "15256260009", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh"], post: "计划交付" },
+    { id: "张敬明", name: "张敬明", phone: "19355534707", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货主管" },
+    { id: "汤兴国", name: "汤兴国", phone: "18156564992", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "丁俊",   name: "丁俊",   phone: "13705652489", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "范明奇", name: "范明奇", phone: "18056557227", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "张永洋", name: "张永洋", phone: "18856539061", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "傅皓楠", name: "傅皓楠", phone: "18855510603", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "沈梅梅", name: "沈梅梅", phone: "18656519897", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "叉车发货" },
+    { id: "蔡磊",   name: "蔡磊",   phone: "18251560109", h: "aaefc7797de6f4864744e2d4ad8595b507121bab76ebec0e3487b9172639eb56", ops: ["hh", "car", "load", "done"], post: "计划物资部长" },
+    { id: "欧成义", name: "欧成义", phone: "15705659960", h: "dc2802a9192802b74de92faab0231762657724ff2579de1412cc3ddd93205dd3", ops: ["hh"], post: "仓储物流主管" },
+    { id: "仲崇雨", name: "仲崇雨", phone: "13195550629", h: "ed24350b316a0ecbbc176c7fffd9217712c3a5ecb15500d09a5cd234b99e28ff", ops: ["bz"], post: "品质质保" }
   ]
 };
