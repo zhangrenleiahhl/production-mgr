@@ -13,11 +13,16 @@
 //      版本一变 URL 就变 → key 自动不同 → 天然不串版（2026-09-24 旧 scan-lib 事故的根治）。
 //
 // 缓存策略：
-//   - HTML：network-first + 900ms 快超时；超时/断网回退缓存（升级及时，弱网仍有秒开兜底）。
+//   - HTML：network-first + 2500ms 超时；超时/断网回退缓存（升级及时，弱网仍有秒开兜底）。
 //     注意 HTML 不预热缓存，只在成功拿到后写入，避免卡住旧版。
 //   - 静态 JS/CSS/图片：cache-first（命中即秒开，零网络； miss 才下载并缓存）。
 //
-const CACHE = "zytd-v5-20261218";
+//   - HTML：network-first + 2500ms 超时；超时/断网回退缓存。
+//     ★ 2026-12-24：900ms → 2500ms。原来 900ms 太短，弱网/抖动时常常直接回退**旧缓存**，
+//       客户电脑上就一直跑着旧界面（比如左导航还留着早就删掉的「车辆调度」），光刷新刷不出来。
+//       放宽到 2.5s 后，弱网最多多等 1.6s 就能拿到新版；首次访问（无缓存）依旧耐心等网络，
+//       不会白屏。另外 CACHE 版本号一并升级，activate 时清掉旧缓存里的旧 HTML 兜底条目。
+const CACHE = "zytd-v6-20261224";
 
 self.addEventListener("install", e => { self.skipWaiting(); });
 self.addEventListener("activate", e => {
@@ -65,7 +70,7 @@ self.addEventListener("fetch", e => {
 
   if (isHtml){
     // HTML：有缓存→network-first + 短超时（慢网秒开兜底，升级仍及时）；
-    //       无缓存→耐心等网络（★ 首次访问绝不能 900ms 超时白屏）。
+    //       无缓存→耐心等网络（★ 首次访问绝不能 2500ms 超时白屏）。
     e.respondWith((async () => {
       const cached = await caches.match(req);
       if (!cached){
@@ -81,7 +86,7 @@ self.addEventListener("fetch", e => {
       try {
         const resp = await Promise.race([
           fetch(req),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("html-timeout")), 900))
+          new Promise((_, rej) => setTimeout(() => rej(new Error("html-timeout")), 2500))
         ]);
         if (resp && resp.ok){
           const c = await caches.open(CACHE);
