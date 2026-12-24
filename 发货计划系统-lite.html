@@ -1622,15 +1622,9 @@ html.shipm.showmore [data-mm-rec="1"]{display:block!important;}
 
     <button class="btn btn-line" id="copyModelCode" title="复制勾选行的整行信息（发货日期/送达方/型号/发货数量/发货点/交货单/箱数/箱重T/产品重量T/客户吨位/物流/客户订单号/物料编码，制表符分隔；可直接粘回表格，也可粘到 Excel。注意：时效要求不复制，粘回来需另填最新值）">复制</button>
 
-    <button class="btn btn-line" id="progBoardBtn" title="发货进度看板：现场用手机扫码逐道工序更新；这里实时显示（自动刷新，新增发货约 5 秒内出现）">📱 发货进度</button>
-
-    <a class="btn btn-line" id="dashAnalyzeLink" href="数据透析.html" target="_blank" title="数据透析：按日期区间查「哪个型号发了多少件、多少箱」，也能按订单号/客户/物料编码快速定位那一单。数据来自云端已发布的发货计划（含归档）。">📊 数据透析</a>
-
-    <button class="btn btn-line" id="codesBtn" title="全厂只有两张码：内部人员码（要登录，推四道工序）和司机签到码（只勾车已到）。点开可打印张贴。">▣ 两个码</button>
-
-    <a class="btn btn-line" id="dashLink" href="物流门口大屏.html" target="_blank" title="物流门口大屏（保密版）：送达方只显示「送达方代码」、不显示物流，摆在物流门口用（涉及保密，门口只能用这一屏）。全屏展示今天的计划，完成工序最多的排最顶，四道工序分色（打开后点「全屏显示」）">🖥 门口大屏</a>
-
-    <a class="btn btn-line" id="dashInnerLink" href="物流大屏.html" target="_blank" title="物流内部看板：带送达方名称和物流，供内部/办公室查看。★ 含送达方名称，请勿摆在物流门口（门口请用「门口大屏」保密版）">📊 内部看板</a>
+    <!-- ★ 2026-12-24 工具栏精简：发货进度 / 两个码 / 门口大屏 / 内部看板 四个按钮删除；
+         数据透析移到工作台左导航（index.html）。入口都在左导航里，工具栏只留"编辑表格"的动作，
+         整排收成一行，不再换行。 -->
 
     <input type="file" id="backupFile" accept="application/json,.json" style="display:none" data-page-node-id="FujZMc5NKM83el9XjqYRIy">
 
