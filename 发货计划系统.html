@@ -413,6 +413,22 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .filter-group .hint{font-size:13px;color:#6b7280;font-weight:600;white-space:nowrap;padding:0 3px;}
 
+  /* ★ 2026-12-24 工具栏「上下尺寸统一」（老板截图红框那一排）：
+     实测原来同一排里三种高度 —— 按钮 28px / 筛选组 36px（上下 padding+边框包 28px 输入框，凸出一截）/
+     「库 3657 条」纯文字 17px（凹进去）；而且按钮自带 translateY(2px) 的立体下沉，
+     容器类控件没有同样的位移，整排基线错开 2px，看着就歪。
+     现在：① 所有控件盒子高统一 28px；② 容器类控件补上同样的 2px，整排上下齐平。
+     不改按钮的配色/圆角/3D 阴影，只统一高度与基线。 */
+  .topbar{align-items:center;padding-bottom:5px;}
+  .topbar > *{align-self:center;}
+  .topbar .filter-group{height:28px;padding:0 4px;box-sizing:border-box;align-items:center;}
+  .topbar .filter-group input{height:26px;}
+  .topbar .filter-group .btn{height:26px;padding:2px 6px;}
+  .topbar #dbStatus{display:inline-flex;align-items:center;height:28px;line-height:1;transform:translateY(2px);}
+  .topbar .cloudPill{transform:translateY(2px);}
+  .topbar .wx-chip.wx-sm{height:28px;box-sizing:border-box;transform:translateY(2px) scale(.9);}
+  .topbar .btn-group > input[type=color]{transform:translateY(2px);}
+
   .field{display:flex;flex-direction:column;gap:3px;}
 
   .field label{font-size:13px;color:#4b5563;font-weight:700;letter-spacing:0;}
