@@ -95,6 +95,12 @@
   .tab.active{background:var(--brand);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.28);}
   .spacer{flex:1;}.appbar .spacer{order:8;}
   /* 2026-12-22：公司角标改由 brand.js 注入到 #brandSlot，不再占用 appbar 末尾（避免顶栏溢出） */
+  /* ★ 2026-12-24：恢复「右上角海立 logo」。
+     order:9 → 排在 spacer(order:8) 之后，落在顶栏最右端空白区，不压搜索框/铃铛/头像。
+     蓝白版 logo-highly.png 高 24px，与顶栏 34px 高的控件行齐平。 */
+  .appbar #brandSlot{display:inline-flex;align-items:center;order:9;flex:0 0 auto;height:34px;margin-left:16px;}
+  .appbar #brandSlot .brandLogo{display:inline-flex;align-items:center;height:100%;}
+  .appbar #brandSlot .brandLogo img{height:24px!important;width:auto!important;display:block;}
   /* ★ 2026-11-29 性能：双 iframe 改为绝对定位堆叠 + visibility 切换。
      原来 display:none 隐藏iframe会销毁整棵布局树，切回 display:block 时浏览器要重建
      300行×17列表格，实测切回一次重排耗时~0.16s；visibility 只改可见性、保留布局树，
@@ -162,6 +168,15 @@
   .appbar .store .pop .act button:hover{background:#fef2f2;border-color:#fca5a5;}
   @media (max-width:1280px){.appbar .store .bar{width:110px;}}
   @media (max-width:1000px){.appbar .store{display:none;}}
+  /* ★ 2026-12-24：恢复右上角海立 logo 后的窄屏适配。
+     放在这里（基础 .appbar .store / .cap 规则之后）才能生效 ——
+     媒体查询不增加优先级，写在基础规则前面会被后面的 display 覆盖掉。
+     逐档缩小 logo，再逐档让出次要控件，保证 logo 永远完整显示、不压铃铛/搜索框。 */
+  @media (max-width:1500px){ .appbar #brandSlot .brandLogo img{height:20px!important;} }
+  @media (max-width:1400px){ .appbar .store{display:none;} }
+  @media (max-width:1280px){ .appbar .cap{display:none;} }
+  @media (max-width:1100px){ .appbar #brandSlot{margin-left:8px;} .appbar #brandSlot .brandLogo img{height:18px!important;} }
+  @media (max-width:1150px){ .appbar .clock{display:none;} }
   /* 备份面板 */
   .bpanel{position:fixed;right:16px;top:60px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(20,40,80,.18);padding:12px;width:230px;z-index:120;display:none;}
   .bpanel.show{display:block;}
@@ -337,12 +352,12 @@
     <div class="cap" title="系统运行状态"><span class="cdot pulse"></span><span id="wbOnline">系统在线 · 实时同步</span></div>
     <button class="btn" id="backupBtn">💾 数据备份</button>
     <!-- 公司品牌角标槽位（brand.js 注入）
-         ★ 2026-12-22：按 12 号设计稿，本外壳顶栏右侧只有「主题 / 搜索 / 铃铛 / 头像」，
-           左侧已有 3D 立方体 Logo + 「铸运通」字标；深色霓虹的 HIGHLY 海立角标压在这条
-           浅色顶栏上会溢出到顶栏上方（还正好压住铃铛），既与设计稿不符、也破坏排版。
-           所以这里显式关掉（data-brandlogo="off"），角标只保留在深色页面
-           （内部大屏 / 门口大屏 / 扫码 / 司机端 / viewer）。 -->
-    <span id="brandSlot" data-brandlogo="off" hidden></span>
+         ★ 2026-12-22：按 12 号设计稿曾显式关掉（data-brandlogo="off"）。
+         ★ 2026-12-24：老板要求恢复「右上角海立 logo」——
+           槽位改回正常注入，并指定蓝白版 logo-highly.png（浅色顶栏上更协调，
+           默认的 logo.png 是深色霓虹徽章，压在克莱因蓝浅色顶栏上很重）。
+           order:9 排在 spacer 之后 → 落在顶栏最右端（spacer 右边的空白区）。 -->
+    <span id="brandSlot" data-brandlogo-src="logo-highly.png?v=1"></span>
     <!-- 顶栏搜索：客户 / 车 / 单号 -->
     <div class="topsearch">
       <input type="search" id="topSearch" placeholder="搜索客户 / 型号 / 单号" autocomplete="off">
@@ -1074,7 +1089,7 @@
 <script>if(window.Auth)Auth.guard();</script>
   <script>window.STAFF_ADMIN_HIDE = 1;</script>
   <script src="staff-admin.js?v=20260924a&h=c32369b4"></script>
-<script src="brand.js?v=8&h=128ec402"></script>
+<script src="brand.js?v=8&h=86a749a5"></script>
 <!-- 工作台 3D 立体图标库：必须在 head 同步加载，否则 sbRender/sbLogo 执行时 window.WBIcons 还不存在 -->
 <!-- ★ 2026-12-18 根治「进去卡」：注册本地缓存 SW（一次覆盖全站）+ 皮肤脚本延后 -->
 <script>
@@ -1100,7 +1115,7 @@
      发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
      （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
      以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
-  var WB_VER = "20261224a";
+  var WB_VER = "20261224b";
   (function wbVerWatch(){
     try{
       if (location.protocol === "file:") return;          // 本地双击打开不查
