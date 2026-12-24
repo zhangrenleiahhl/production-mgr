@@ -1092,6 +1092,41 @@
   if(document.readyState==='complete') loadSkin();
   else window.addEventListener('load',loadSkin,{once:true});
 
+  /* ★★ 2026-12-24 工作台版本自检（防旧缓存长跑）：
+     现象：线上早就是新版（左导航已删「车辆调度」、「发货进度」已指扫码页、数据透析已进左导航），
+     但客户电脑上仍是旧版界面（还有车辆调度、客户协同）—— Service Worker 对 HTML 是
+     "network-first + 短超时"，弱网/抖动时会**回退旧缓存**，光刷新容易刷不出新界面。
+     现在工作台自己盯 ver.json：首启 8 秒查一次、之后每 5 分钟查一次，
+     发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
+     （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
+     以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
+  var WB_VER = "20261224a";
+  (function wbVerWatch(){
+    try{
+      if (location.protocol === "file:") return;          // 本地双击打开不查
+      var last = 0;
+      function check(first){
+        setTimeout(async function(){
+          try{
+            if (document.hidden && !first) return;
+            var now = Date.now();
+            if (now - last < 30000) return;
+            last = now;
+            var r = await fetch("ver.json?_=" + now, { cache: "no-store" });
+            if (!r || !r.ok) return;
+            var j = await r.json();
+            if (!j || !j.wb) return;
+            if (j.wb === WB_VER) return;
+            var u = location.href.replace(/([?&])_vr=\d+/, "").replace(/[?&]$/, "");
+            location.href = u + (u.indexOf("?") >= 0 ? "&" : "?") + "_vr=" + now;
+          }catch(e){}
+        }, first ? 8000 : 300000);
+      }
+      check(true);
+      setInterval(function(){ check(false); }, 300000);
+    }catch(e){}
+  })();
+
   /* Service Worker：仅 http(s) 注册；file:// 本地跳过 */
   if(!('serviceWorker' in navigator)) return;
   if(location.protocol==='file:') return;
