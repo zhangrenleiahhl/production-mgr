@@ -545,7 +545,7 @@
     '数据急救.html':'数据急救.html',
     '账号管理.html':'账号管理.html',
     '皮肤管理.html':'账号管理.html',
-    '数据透析.html':'账号管理.html',
+    '数据透析.html':'数据透析.html',
     'viewer.html':'viewer.html'
   };
   var SBMENU = [
@@ -560,6 +560,8 @@
     { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1, badge:'gate' },
     { id:'coop',  ic:'coop',   nm:'发货计划查看', page:'viewer.html' },
     { id:'rep',   ic:'chart',  nm:'报表中心',   page:'仪表盘.html' },
+    /* ★ 2026-12-24：数据透析从发货计划页工具栏搬到左导航（工具栏那排按钮已精简成一行） */
+    { id:'analyze', ic:'analyze', nm:'数据透析', page:'数据透析.html' },
     { id:'set',   ic:'set',    nm:'系统设置',   page:'账号管理.html' }
   ];
   /* 左侧导航的「客户协同」走查看页；「系统设置」下挂多个真实页面，
@@ -567,8 +569,7 @@
   var SB_MORE = [
     { nm:'物料数据库', page:'物料数据库.html' },
     { nm:'数据急救',   page:'数据急救.html' },
-    { nm:'皮肤管理',   page:'皮肤管理.html' },
-    { nm:'数据透析',   page:'数据透析.html' }
+    { nm:'皮肤管理',   page:'皮肤管理.html' }
   ];
   function sbRender(){
     const box = $('sbList'); if(!box) return;
