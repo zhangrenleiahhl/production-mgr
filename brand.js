@@ -27,7 +27,7 @@
   };
   var H = SIZE[page] || SIZE._default;
 
-  function mk() {
+  function mk(src) {
     var d = document.createElement("div");
     d.className = "brandLogo";
     d.setAttribute("style", "display:inline-flex;align-items:center;flex:0 0 auto;pointer-events:none;" +
@@ -35,17 +35,18 @@
       "background:transparent;border:0;border-radius:0;" +
       "padding:0;box-shadow:none;");
     var img = document.createElement("img");
-    img.src = SRC;
+    /* ★ 2026-12-24：槽位可用 data-brandlogo-src 指定别的图（浅色底页面用蓝白版海立 logo） */
+    img.src = src || SRC;
     img.alt = "铸运通发货协作系统";
     img.setAttribute("style", "height:" + H + "px;width:auto;display:block;");
     d.appendChild(img);
     return d;
   }
 
-  function appendLast(sel, ml) {
+  function appendLast(sel, ml, src) {
     var el = document.querySelector(sel);
     if (!el) return false;
-    var b = mk();
+    var b = mk(src);
     if (ml) b.setAttribute("style", b.getAttribute("style") + "margin-left:" + ml + ";");
     el.appendChild(b);
     return true;
@@ -68,7 +69,8 @@
     var slot = document.querySelector("#brandSlot");
     if (slot) {
       if (slot.getAttribute("data-brandlogo") === "off") return;   /* 明确关掉 */
-      if (appendLast("#brandSlot")) return;
+      /* 槽位可用 data-brandlogo-src 指定图片（浅色顶栏用蓝白版海立 logo，深色大屏用默认霓虹版） */
+      if (appendLast("#brandSlot", null, slot.getAttribute("data-brandlogo-src"))) return;
     }
     if (page === "物流大屏.html" || page === "物流门口大屏.html" || page === "仪表盘.html") {
       // 大屏：logo 进顶部 HUD 最右角，原有 HUD 内容整体左移让位
