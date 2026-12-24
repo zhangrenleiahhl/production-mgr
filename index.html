@@ -550,13 +550,14 @@
   };
   var SBMENU = [
     { id:'ov',    ic:'home',   nm:'协作总览',   page:'协作总览.html' },
-    { id:'plan',  ic:'plan',   nm:'发货计划',   page:'发货计划系统.html', badge:'plan' },
-    /* ★ 发货进度 / 车辆调度 / 内部物流大屏 原本都指向同一个「物流大屏.html」，三个入口重复。
-       现在：发货进度 改为跳转到内部物流大屏（alias=inner，点击后高亮同步到内部物流大屏）；
-             车辆调度 已删除；内部物流大屏 保持原样。 */
-    { id:'prog',  ic:'prog',   nm:'发货进度',   page:'物流大屏.html',      blank:1, alias:'inner', tip:'跳转到内部物流大屏' },
-    { id:'inner', ic:'screen', nm:'内部物流大屏', page:'物流大屏.html',      blank:1 },
-    { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1 },
+    /* ★ 2026-12-24：发货计划页本身不再挂数量角标（页面里已有明细，角标重复）；
+       数量角标改挂到两个大屏入口上（内部物流大屏 / 门口大屏），它们才是"今天要发多少单"的看板。 */
+    { id:'plan',  ic:'plan',   nm:'发货计划',   page:'发货计划系统.html' },
+    /* ★ 发货进度 = 客户扫码发货进度页（扫码.html，和图二一致：待确认→货好→装货中→已完成）。
+       之前指向物流大屏、内部物流大屏/门口大屏都另开窗口，这里保持一致：另开窗口全屏展示。 */
+    { id:'prog',  ic:'prog',   nm:'发货进度',   page:'扫码.html',           blank:1, tip:'客户扫码发货进度页' },
+    { id:'inner', ic:'screen', nm:'内部物流大屏', page:'物流大屏.html',      blank:1, badge:'inner' },
+    { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1, badge:'gate' },
     { id:'coop',  ic:'coop',   nm:'发货计划查看', page:'viewer.html' },
     { id:'rep',   ic:'chart',  nm:'报表中心',   page:'仪表盘.html' },
     { id:'set',   ic:'set',    nm:'系统设置',   page:'账号管理.html' }
@@ -640,7 +641,10 @@
         });
       });
     }catch(e){}
-    set('plan',plan);
+    /* ★ 2026-12-24：角标从「发货计划」挪到两个大屏入口（内部物流大屏 / 门口大屏）。
+       口径与两个大屏页面一致 = 今天的发货计划单数（客户+发货日期去重后的单数）。 */
+    set('inner',plan);
+    set('gate',plan);
     const t=$('sbTon'); if(t) t.textContent = (Math.round(ton*10)/10).toFixed(1)+' t';
     const bar=$('sbTonBar'); if(bar) bar.style.width=Math.min(100, ton>0?Math.round(ton/60*100):0)+'%';
   }
