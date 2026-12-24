@@ -45,6 +45,17 @@
   .acts button.show{border-color:#bfdbfe;color:#1f6feb}
 
   .tag{display:inline-block;padding:1px 7px;border-radius:5px;background:#fef3c7;color:#b45309;font-size:11px;font-weight:700}
+  /* 岗位标签（2026-12-24）：按岗位类型上色，一眼看出谁是哪一摊 */
+  .pst{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;line-height:1.5}
+  .p-boss{background:#e0e7ff;color:#3730a3}
+  .p-lead{background:#ede9fe;color:#6d28d9}
+  .p-plan{background:#dbeafe;color:#1d4ed8}
+  .p-fork{background:#ffedd5;color:#c2410c}
+  .p-wh{background:#cffafe;color:#0e7490}
+  .p-qc{background:#dcfce7;color:#15803d}
+  .p-other{background:#f1f5f9;color:#64748b}
+  /* 主管 / 部长：保留本职颜色，再加一圈深色描边，一眼看出是这一摊的负责人 */
+  .p-leadmark{box-shadow:inset 0 0 0 1px rgba(29,32,42,.20);font-weight:800}
 
   .op{display:inline-block;padding:1px 7px;border-radius:5px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700;margin:1px 4px 1px 0}
 
@@ -85,7 +96,7 @@
 
   <h1>👥 内部人员账号管理</h1>
 
-  <p class="sub">只有管理员（老板）登录后才看得到此页。员工忘密码时，在这里查手机号 + 密码告诉他；「可点工序」那一列是每个人的工序分工。</p>
+  <p class="sub">只有管理员（老板）登录后才看得到此页。员工忘密码时，在这里查手机号 + 密码告诉他；「岗位」那一列是每个人在公司里的岗位，「可点工序」那一列是他能点的工序分工。</p>
 
   <div class="bar">
 
@@ -102,7 +113,7 @@
 
     <table>
 
-      <thead><tr><th>姓名</th><th>手机号（登录账号）</th><th>可点工序</th><th>密码</th><th>操作</th></tr></thead>
+      <thead><tr><th>姓名</th><th>岗位</th><th>手机号（登录账号）</th><th>可点工序</th><th>密码</th><th>操作</th></tr></thead>
 
       <tbody id="rows"></tbody>
 
@@ -112,11 +123,14 @@
 
   </div>
 
-  <p class="tip">🔧 改工序分工：让管理员改 <b>staff-config.js</b> 里那一行的 <code>ops</code> 数组 ——
+  <p class="tip">🔧 改岗位 / 工序分工：让管理员改 <b>staff-config.js</b> 里那一行的 <code>post</code>（岗位）和 <code>ops</code> 数组 ——
 
     <code>hh</code>=货好、<code>car</code>=车到、<code>load</code>=装货中、<code>done</code>=已完成、<code>bz</code>=质保书；
 
     老板（管理员号）永远全部能点，不受这个数组限制。改完不用动 ver，员工刷新页面即可生效。</p>
+
+  <p class="tip">🧹 离职人员：把 <b>staff-config.js</b> 和 <b>staff-secrets.js</b> 里他那两行都删掉，
+    再把 <code>ver</code> 换一个新值 —— 这样他手机上"记住了"的旧会话会当场作废，再也进不来。</p>
 
   <p class="tip">⚠ 提示：本系统是公开网页，这份清单写在代码里，懂技术的人「查看网页源代码」仍可能翻到——属界面层保护，非加密。老板自用、防员工误看足够。员工改密码后，让管理员把对应密码改掉（staff-secrets.js）。</p>
 
@@ -132,9 +146,9 @@
 
   <script src="scan-lib.js?v=20261216c"></script>
 
-  <script src="staff-config.js?v=20260924c"></script>
+  <script src="staff-config.js?v=20261224a&h=56309b02"></script>
 
-  <script src="staff-secrets.js?v=20261013a"></script>
+  <script src="staff-secrets.js?v=20261224a&h=d46eca7a"></script>
 
   <script>
 
@@ -170,6 +184,31 @@
 
     var revealed = {};
 
+    /* ===== 岗位（2026-12-24）：来自 staff-config.js 名册里的 post 字段 =====
+       只做展示，**不影响任何权限**（权限只看 ops 数组）。
+       名册里没有这个人（比如刚建好还没录名册）→ 显示「未录入」。 */
+    var ROSTER = (window.STAFF && Array.isArray(window.STAFF.users)) ? window.STAFF.users : [];
+    function postOf(phone) {
+      for (var i = 0; i < ROSTER.length; i++) {
+        var u = ROSTER[i] || {};
+        if (String(u.phone || "") === String(phone || "")) return String(u.post || "");
+      }
+      return "";
+    }
+    function postTag(p) {
+      if (!p) return '<span class="pst p-other">未录入</span>';
+      var c = 'p-other';
+      if (/叉车/.test(p)) c = 'p-fork';
+      else if (/仓储|物流/.test(p)) c = 'p-wh';
+      else if (/品质|质保/.test(p)) c = 'p-qc';
+      else if (/计划交付/.test(p)) c = 'p-plan';
+      else if (/老板|管理员/.test(p)) c = 'p-boss';
+      else if (/部长|主管/.test(p)) c = 'p-lead';
+      /* 主管 / 部长：颜色跟着本职走，另外加一圈描边标出"这是负责人" */
+      var lead = /部长|主管/.test(p) ? ' p-leadmark' : '';
+      return '<span class="pst ' + c + lead + '">' + esc(p) + '</span>';
+    }
+
     list.forEach(function (it, i) {
 
       var tr = document.createElement('tr');
@@ -179,6 +218,8 @@
       tr.innerHTML =
 
         '<td>' + esc(it.name) + (it.name === '张仁磊' ? ' <span class="tag">管理员</span>' : '') + '</td>' +
+
+        '<td>' + postTag(postOf(it.phone)) + '</td>' +
 
         '<td>' + esc(it.phone) + '</td>' +
 
