@@ -1115,7 +1115,7 @@
      发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
      （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
      以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
-  var WB_VER = "20261224b";
+  var WB_VER = "20261224c";
   (function wbVerWatch(){
     try{
       if (location.protocol === "file:") return;          // 本地双击打开不查
@@ -1153,6 +1153,8 @@
 })();
 </script>
 <script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
+<!-- 工作台外壳「隐藏 / 折叠」增强：左导航折叠 + 顶栏沉浸（专注模式）+ 快捷键 -->
+<script src="shell-mode.js?v=20261224a&h=f26bd9c3"></script>
 <!-- 工作台 3D 立体图标库（顶栏 Logo + 左导航 9 枚彩色图标） -->
 </body>
 </html>
