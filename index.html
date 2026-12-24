@@ -228,14 +228,24 @@
   .sidenav .sb-item .bd.warn{background:var(--bd-wbg,#FDF2F2);color:var(--bd-wfg,#E98181);}
   .sidenav .sb-item.on .bd{background:rgba(255,255,255,.28);color:#fff;}
   .sidenav .sb-item.on .bd.warn{background:rgba(255,255,255,.28);color:#fff;}
-  /* 底部：今日在途吨位小卡 */
-  /* 底部小卡（设计稿：172×120 圆角 16，底 #F1F2F4，无边框） */
+  /* 底部：今日在途吨位小卡（2026-12-24：3D 圆润图标 + 3D 渐变进度条） */
+  /* 底部小卡（设计稿：172px 宽 圆角 16，底 #F1F2F4，无边框） */
   .sidenav .sb-ft{flex:0 0 auto;margin:0 10px 12px;padding:12px;border-radius:16px;
-    background:var(--ft-bg,#F1F2F4);border:none;}
-  .sidenav .sb-ft .k{font-size:11px;color:#666C7D;font-weight:700;}
-  .sidenav .sb-ft .v{font-size:19px;font-weight:900;color:var(--brand);margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.3px;}
-  .sidenav .sb-ft .bar{height:6px;border-radius:3px;background:#FCFCFD;overflow:hidden;margin-top:9px;}
-  .sidenav .sb-ft .bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--brand);transition:width .35s ease;}
+    background:var(--ft-bg,#F1F2F4);border:none;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 1px 2px rgba(29,32,42,.04);}
+  /* 标题行：3D 圆润图标（紫色卡车）+ 文案 */
+  .sidenav .sb-ft .ft-top{display:flex;align-items:center;gap:8px;}
+  .sidenav .sb-ft .ft-ic{width:26px;height:26px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;}
+  .sidenav .sb-ft .ft-ic .wbi{display:block;filter:drop-shadow(0 2px 3px rgba(29,32,42,.26));}
+  .sidenav .sb-ft .k{font-size:11px;color:#666C7D;font-weight:700;flex:1 1 auto;line-height:1.2;}
+  .sidenav .sb-ft .v{font-size:19px;font-weight:900;color:var(--brand);margin-top:8px;font-variant-numeric:tabular-nums;letter-spacing:-.3px;line-height:1.1;}
+  .sidenav .sb-ft .v .u{font-size:11px;font-weight:800;font-style:normal;opacity:.6;margin-left:2px;}
+  /* 进度条：3D 圆润 —— 内阴影凹槽 + 品牌蓝渐变填充 + 外发光 */
+  .sidenav .sb-ft .bar{height:8px;border-radius:4px;background:#FCFCFD;overflow:hidden;margin-top:9px;
+    box-shadow:inset 0 1px 2px rgba(29,32,42,.13);}
+  .sidenav .sb-ft .bar i{display:block;height:100%;width:0;border-radius:4px;
+    background:linear-gradient(180deg,#6A96FF 0%,var(--brand) 52%,#0B37D6 100%);
+    box-shadow:0 1px 3px rgba(18,73,253,.4);transition:width .35s ease;}
   .maincol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;overflow:hidden;
     background:var(--card,#FCFCFD);border:1px solid var(--line);border-radius:20px;
     box-shadow:0 4px 12px rgba(29,32,42,.07);}
@@ -386,9 +396,12 @@
     <aside class="sidenav">
       <div class="sb-hd"><div class="t">工作台</div></div>
       <div class="sb-list" id="sbList"></div>
-      <div class="sb-ft">
-        <div class="k">今日在途吨位</div>
-        <div class="v" id="sbTon">—</div>
+      <div class="sb-ft" id="sbTonCard" title="今日在途吨位">
+        <div class="ft-top">
+          <span class="ft-ic" id="sbTonIc"></span>
+          <span class="k">今日在途吨位</span>
+        </div>
+        <div class="v"><span id="sbTon">—</span><i class="u">t</i></div>
         <div class="bar"><i id="sbTonBar"></i></div>
       </div>
     </aside>
@@ -661,8 +674,11 @@
        口径与两个大屏页面一致 = 今天的发货计划单数（客户+发货日期去重后的单数）。 */
     set('inner',plan);
     set('gate',plan);
-    const t=$('sbTon'); if(t) t.textContent = (Math.round(ton*10)/10).toFixed(1)+' t';
+    const tonTxt=(Math.round(ton*10)/10).toFixed(1);
+    const t=$('sbTon'); if(t) t.textContent = tonTxt;
     const bar=$('sbTonBar'); if(bar) bar.style.width=Math.min(100, ton>0?Math.round(ton/60*100):0)+'%';
+    /* 折叠成图标轨时用原生 tooltip 显示完整吨位 */
+    const card=$('sbTonCard'); if(card) card.title='今日在途吨位 '+tonTxt+' t';
   }
 
   /* ===================== 顶栏搜索 / 通知 / 用户 ===================== */
@@ -756,9 +772,21 @@
     /* 标记外壳页：主题库按钮据此切换玻璃样式 */
     try{ document.body.classList.add('wb-shell'); }catch(e){}
   }
+  /* 底部吨位卡的 3D 圆润图标（复用设计稿导出的紫色卡车图标 truck） */
+  function sbTonIcon(){
+    const box=$('sbTonIc'); if(!box) return;
+    try{
+      if(window.WBIcons&&window.WBIcons.svg) box.innerHTML = window.WBIcons.svg('truck',26);
+    }catch(e){}
+    try{
+      const card=$('sbTonCard');
+      const ton=$('sbTon');
+      if(card && ton) card.title='今日在途吨位 '+ton.textContent+' t';
+    }catch(e){}
+  }
 
   /* ===== 工作台框架初始化（SBMENU / SB_MORE 赋值完成后再跑）===== */
-  sbRender(); sbLogo(); sbTopSearch(); sbBell(); sbUser(); sbBadges();
+  sbRender(); sbLogo(); sbTonIcon(); sbTopSearch(); sbBell(); sbUser(); sbBadges();
   /* 「更多工具」下拉：主导航在左侧，这里收起横向 tabs，把空间让给搜索/通知/头像 */
   (function(){
     const mb=$('moreBtn'), ts=$('tabs');
@@ -1115,7 +1143,7 @@
      发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
      （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
      以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
-  var WB_VER = "20261224c";
+  var WB_VER = "20261224d";
   (function wbVerWatch(){
     try{
       if (location.protocol === "file:") return;          // 本地双击打开不查
@@ -1154,7 +1182,7 @@
 </script>
 <script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
 <!-- 工作台外壳「隐藏 / 折叠」增强：左导航折叠 + 顶栏沉浸（专注模式）+ 快捷键 -->
-<script src="shell-mode.js?v=20261224a&h=f26bd9c3"></script>
+<script src="shell-mode.js?v=20261224b&h=a65f25fc"></script>
 <!-- 工作台 3D 立体图标库（顶栏 Logo + 左导航 9 枚彩色图标） -->
 </body>
 </html>
