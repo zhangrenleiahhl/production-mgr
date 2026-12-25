@@ -340,7 +340,7 @@
 </style>
   <!-- ★ 2026-12-18：皮肤脚本移到 load 后动态加载（110KB 不再阻塞发货页首屏，慢网省 ~12s） -->
 <!-- 工作台 3D 立体图标库：必须在 head 同步加载，否则 sbRender/sbLogo 执行时 window.WBIcons 还不存在 -->
-<script src="workbench-icons.js?v=20261222c&h=34ef6bca"></script>
+<script src="workbench-icons.js?v=20261225a&h=a6ceb3ff"></script>
 </head>
 <body>
   <div class="appbar">
@@ -596,6 +596,9 @@
     { id:'gate',  ic:'gate',   nm:'门口大屏',   page:'物流门口大屏.html',   blank:1, badge:'gate' },
     { id:'coop',  ic:'coop',   nm:'发货计划查看', page:'viewer.html' },
     { id:'rep',   ic:'chart',  nm:'报表中心',   page:'仪表盘.html' },
+    /* ★ 2026-12-25：老板反馈「物料数据库没有了」——原来只藏在顶栏「⋯ 更多」下拉，
+       左导航看不到。恢复为一级入口，配同款 3D 圆润货箱图标 material。 */
+    { id:'material', ic:'material', nm:'物料数据库', page:'物料数据库.html' },
     /* ★ 2026-12-24：数据透析从发货计划页工具栏搬到左导航（工具栏那排按钮已精简成一行） */
     { id:'analyze', ic:'analyze', nm:'数据透析', page:'数据透析.html' },
     { id:'set',   ic:'set',    nm:'系统设置',   page:'账号管理.html' }
@@ -603,7 +606,6 @@
   /* 左侧导航的「客户协同」走查看页；「系统设置」下挂多个真实页面，
      用一个二级下拉承载，避免左导航塞十几个入口 */
   var SB_MORE = [
-    { nm:'物料数据库', page:'物料数据库.html' },
     { nm:'数据急救',   page:'数据急救.html' },
     { nm:'皮肤管理',   page:'皮肤管理.html' }
   ];
@@ -1152,7 +1154,7 @@
      发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
      （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
      以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
-  var WB_VER = "20261225a";
+  var WB_VER = "20261225b";
   (function wbVerWatch(){
     try{
       if (location.protocol === "file:") return;          // 本地双击打开不查
