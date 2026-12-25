@@ -3529,7 +3529,19 @@ window.addEventListener("resize", ()=>{
 
   clearTimeout(__rszT);
 
-  __rszT=setTimeout(()=>{ invalidateFitCache(); fitTextareas(); }, 160);
+  __rszT=setTimeout(()=>{
+    /* ★ 2026-12-25：工作台「折叠导航 / 专注模式」引起的 iframe 尺寸变化不做全量 textarea 重测。
+       200 行表格实测：resize 后 fitTextareas() 全表量高度阻塞主线程 2.4 秒，Chrome 直接弹
+       「页面无响应」。外壳切换前会给 <html> 打 data-shell-resize 标记，这里跳过重测；
+       列宽由 CSS 自动适配，高度按内容差量在后续编辑时补测。用户真实拖窗口仍走完整重测。 */
+    /* 读到标记即消费掉：慢机上外壳切换本身可能耗时 >900ms，
+       若等外壳定时撤标记，子页回调反而迟到、标记已失效 → 依旧触发全量重测。 */
+    if(document.documentElement.hasAttribute("data-shell-resize")){
+      document.documentElement.removeAttribute("data-shell-resize");
+      return;
+    }
+    invalidateFitCache(); fitTextareas();
+  }, 160);
 
 });
 
