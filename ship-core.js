@@ -1720,6 +1720,9 @@ function syncTopbarOffset(){
     tb.style.top = ah + "px";
     // --head-top = 导航栏高度 + 工具栏高度，供 .tbl thead th 的 sticky 使用
     document.documentElement.style.setProperty("--head-top", (ah + tb.offsetHeight) + "px");
+    // --head-h = 表头实际高度（高 DPI / 缩放下会变），供滚动隔离帘定位
+    const th = document.querySelector(".tbl thead th");
+    if (th) document.documentElement.style.setProperty("--head-h", th.offsetHeight + "px");
   });
 }
 
@@ -1728,6 +1731,11 @@ syncTopbarOffset();
 window.addEventListener("resize", syncTopbarOffset);
 
 window.addEventListener("load", syncTopbarOffset);
+
+// 滚动隔离帘：只在真正滚动时显示，停在顶部时不遮第一行内容
+window.addEventListener("scroll", ()=>{
+  document.documentElement.classList.toggle("hdr-scroll", window.scrollY > 4);
+}, { passive:true });
 
 // 窗口尺寸变了 → 列宽跟着变，已算好的 textarea 高度不再适用（长文本会被截断）→ 去抖后全量重测
 
