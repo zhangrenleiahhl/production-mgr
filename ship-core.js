@@ -6118,6 +6118,9 @@ function applyDayGapColor(c){
   let saved = "";
   try{ saved = localStorage.getItem(DAY_GAP_KEY) || ""; }catch(e){}
   if(saved && /^#[0-9a-fA-F]{6}$/.test(saved)){
+    /* ★ 2026-12-25d：历史默认纯黑间距带会在表头下沿形成明显黑线闪烁，旧会话里的过暗色自动柔化 */
+    var _gr=parseInt(saved.slice(1,3),16),_gg=parseInt(saved.slice(3,5),16),_gb=parseInt(saved.slice(5,7),16);
+    if((_gr+_gg+_gb)/3 < 70){ saved="#E6ECF8"; try{ localStorage.setItem(DAY_GAP_KEY, saved); }catch(e){} }
     document.documentElement.style.setProperty("--day-gap", saved);
     if(inp) inp.value = saved;
   }
