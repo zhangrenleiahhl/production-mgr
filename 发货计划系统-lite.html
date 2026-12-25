@@ -1,4 +1,4 @@
-<!-- LITE-EXTERNAL: ship-core.js v20261218a h=9506d8e3 -->
+<!-- LITE-EXTERNAL: ship-core.js v20261218a h=7ad0d769 -->
 <!DOCTYPE html>
 
 <html lang="zh-CN" data-page-node-id="GZ30c4wJKdjSCvPYoSUQtR">
@@ -95,7 +95,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=c32369b4"></script>
 
-<script>var APP_VER="20261225c";/* 2026-12-24 名册删离职人员 + staff-config 缓存戳更新 → bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
+<script>var APP_VER="20261225d";/* 2026-12-24 名册删离职人员 + staff-config 缓存戳更新 → bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
    整页重载一遍 → 465KB 主文档+212KB supabase+115KB scan-lib 全部重下，慢机几分钟白屏。
    改成「版本真的变了才重载一次」破缓存；同版本反复打开直接走缓存秒开。
@@ -551,23 +551,26 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* 表头冻结：吸附在「顶栏 + 工具栏」下方（--head-top 由 JS 动态计算） */
 
-  /* ★ 2026-12-25c：3D 圆润表头 · 零白/黑边闪烁
-     · 彻底去掉 th 外阴影、::before 外暗斜面与 thead isolation——GPU 合成滚动时
-       这些「层外深色像素」会与 td 黑边框、白底交替露出，形成肉眼可见的白/黑闪烁；
-     · th 自身铺实色品牌蓝（不再白底），渐变仍放 ::before 以兼容皮肤脚本的
-       background!important；即使合成出现 1px 错位，漏出的也只会是蓝色而非白色；
-     · 3D 立体感全部改用 inset 内高光 + 内暗斜面，不外溢一个像素；
-     · top 与工具栏底边严格齐平，thead/th 独立高层，滚动内容在表头下沿被完全遮住。 */
+  /* ★ 2026-12-25d：3D 圆润表头 · 滚动零黑/白闪
+     · 根因：滚动时「普通行 td 的 1px 黑色 border-top」和「按天分组间距带默认纯黑
+       #000 16px」在表头下沿不断进出，加上原表头高度 33.21875px 非整数造成亚像素
+       接缝，肉眼看成表头边缘黑白交替闪烁；
+     · 普通行去掉 border-top，行间横线改由上一行 border-bottom 提供（视觉仍是 1px
+       网格线，但表头下沿不再有黑线交替）；
+     · 分组间距带收窄为 10px 并把默认色由 #000 改为浅蓝灰 #E6ECF8（用户自选色仍优先）；
+     · 表头高度整数化 34px、top 上移 1px 与工具栏严丝合缝、::before 向下多铺 1px
+       蓝色实边封住亚像素缝；3D 立体感仍用 inset 内高光 + 内暗斜面，不外溢深色像素。 */
   .tbl thead{position:relative;z-index:400;}
   .tbl thead th{
-    position:sticky;top:var(--head-top,0px);z-index:401;
-    background:#3268F2;color:#fff;font-weight:800;padding:6px 3px;text-align:center;
+    position:sticky;top:calc(var(--head-top,0px) - 1px);z-index:401;
+    height:34px;padding:0 3px;box-sizing:border-box;
+    background:#3268F2;color:#fff;font-weight:800;text-align:center;
     border:0;border-right:1px solid rgba(255,255,255,.22);
     white-space:normal;line-height:1.15;vertical-align:middle;font-size:11.5px;letter-spacing:0;
     text-shadow:0 1px 1px rgba(10,45,140,.45);
   }
   .tbl thead th::before{
-    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+    content:"";position:absolute;inset:0 0 -1px 0;z-index:-1;pointer-events:none;
     background:linear-gradient(180deg,#6A96FF 0%,#3268F2 48%,#0B3BD6 100%);
     box-shadow:inset 0 2px 0 rgba(255,255,255,.6),inset 0 -3px 0 rgba(8,35,120,.45);
   }
@@ -584,7 +587,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   .tbl thead th .req{color:#ffd24d;font-weight:800;margin-left:1px;}  /* 必填项红/黄星号标记 */
 
-  .tbl td{padding:0;border:1px solid #000;text-align:center;vertical-align:middle;min-height:26px;}
+  .tbl td{padding:0;border:0;border-right:1px solid #000;border-bottom:1px solid #000;text-align:center;vertical-align:middle;min-height:26px;}
 
   .tbl td input,.tbl td textarea{border:1px solid transparent;background:#fff;width:100%;text-align:center;border-radius:0;font-size:14px;font-weight:600;color:#1f2328;outline:none;transition:border-color .15s,background-color .15s,box-shadow .15s;box-sizing:border-box;min-height:26px;line-height:1.35;}/* ★ 2026-11-12：transition 只留给 focus 的边框/底色/阴影；★ font-size 与 height 绝不能参与过渡 —— custFontFor 逐档试字号后 fitTextarea 立刻读 scrollHeight，若字号还在 150ms 动画中间态，量出的高度会偏小，长客户名（含合并单元格）第二行下半截被裁掉 */
 
@@ -631,7 +634,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   /* ★ 不同发货日期分组：用「间距」区分，不画线、不涂色（按用户要求，避免彩色线条干扰）—— 2026-09-30 续
      · 每天第一组的第一行顶部加一条间距带（border-top），在相邻天之间留出空白，扫一眼就能分开。
      · 间距带颜色可自选（顶栏「间距色」取色器），存本地下次自动用；默认黑色，不随日期变化 —— 纯粹是留白。 */
-  .tbl tbody tr.day-first > td{ border-top:16px solid var(--day-gap, #000); }
+  .tbl tbody tr.day-first > td{ border-top:10px solid var(--day-gap, #E6ECF8); }
 
   @keyframes flashc{0%,100%{box-shadow:0 0 0 2px rgba(139,92,246,.15)}50%{box-shadow:0 0 0 3px rgba(239,68,68,.45)}}
 
@@ -1656,7 +1659,7 @@ html.shipm.showmore [data-mm-rec="1"]{display:block!important;}
 
     <div class="btn-group" title="按天间距带的颜色：点开自己选（存在本机，下次自动用）">
       <span class="gap-color-label" style="align-self:center;color:var(--muted);font-size:13px;white-space:nowrap;">间距色</span>
-      <input type="color" id="dayGapColor" value="#000000" style="width:32px;height:28px;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:none;cursor:pointer;">
+      <input type="color" id="dayGapColor" value="#E6ECF8" style="width:32px;height:28px;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:none;cursor:pointer;">
     </div>
 
     <button class="btn btn-primary" id="publish" title="发布" data-page-node-id="x8ZOCo3qHvgR9AqsmFPrH3">发布</button>
@@ -1814,7 +1817,7 @@ html.shipm.showmore [data-mm-rec="1"]{display:block!important;}
 <script src="cloud-sync.js?v=20261217a&h=f78eed2e"></script>
 <script src="scan-lib.js?v=20261216c&h=2cdadfd9"></script>
 
-<script src="ship-core.js?v=20261218a&h=9506d8e3"></script>
+<script src="ship-core.js?v=20261218a&h=7ad0d769"></script>
 
 <!-- 发货进度看板（现场扫码实时更新） -->
 
