@@ -131,11 +131,15 @@
     box-shadow:none;
     color:var(--ab-txt,#1D202A);font-family:"SF Mono","Consolas","Monaco","Microsoft YaHei",monospace;
     font-size:16px;font-weight:700;letter-spacing:1px;text-shadow:none;
+    /* ★ 2026-12-25：必须 flex:0 0 auto！顶栏里其它元素全是 flex:0 0 auto，
+       唯独时钟默认 flex:0 1 auto，空间一紧就被压成 30px，overflow:hidden 把日期/时间裁掉。 */
+    flex:0 0 auto;
     position:relative;overflow:hidden;white-space:nowrap;}
-  .appbar .clock::before{content:"";position:absolute;top:0;left:-100%;width:100%;height:100%;
+  /* 扫光改用 transform（合成层动画，不触发布局，也不撑大 scrollWidth） */
+  .appbar .clock::before{content:"";position:absolute;top:0;left:0;width:100%;height:100%;
     background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ab-fg,#1249FD) 12%,transparent),transparent);
-    animation:scan 2.4s linear infinite;pointer-events:none;}
-  @keyframes scan{0%{left:-100%}100%{left:100%}}
+    transform:translateX(-100%);animation:scan 2.4s linear infinite;pointer-events:none;}
+  @keyframes scan{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
   .appbar .clock .date{color:var(--ab-mut,#555968);font-size:12px;font-weight:500;letter-spacing:0;text-shadow:none;}
   .appbar .clock .time{color:var(--ab-txt,#1D202A);font-size:13px;font-weight:800;}
   .appbar .clock .sep{animation:blink 1s step-end infinite;color:var(--ab-mut,#666C7D);}
@@ -176,6 +180,10 @@
   @media (max-width:1400px){ .appbar .store{display:none;} }
   @media (max-width:1280px){ .appbar .cap{display:none;} }
   @media (max-width:1100px){ .appbar #brandSlot{margin-left:8px;} .appbar #brandSlot .brandLogo img{height:18px!important;} }
+  /* ★ 2026-12-25：1600 以下只剩时间 HH:MM:SS（日期进 title 悬停看），保证时间完整、顶栏不溢出 */
+  @media (max-width:1600px){ .appbar .clock .date,.appbar .clock .sep{display:none;} .appbar .cap{display:none;} }
+  @media (max-width:1250px){ .appbar .backupBtn{display:none;} }
+  @media (max-width:1200px){ .appbar{gap:6px;padding-left:12px;padding-right:12px;} }
   @media (max-width:1150px){ .appbar .clock{display:none;} }
   /* 备份面板 */
   .bpanel{position:fixed;right:16px;top:60px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(20,40,80,.18);padding:12px;width:230px;z-index:120;display:none;}
@@ -963,6 +971,7 @@
       const ts=pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds());
       if(dateEl && dateEl.textContent!==ds) dateEl.textContent=ds;   // ★ 值没变就不动 DOM
       if(timeEl && timeEl.textContent!==ts) timeEl.textContent=ts;
+      clock.title=ds+" "+ts;
     }
     // ★ 性能：对齐整秒触发 + 切到后台就停（后台标签页每秒刷时钟纯属浪费）
     let __clockTimer=0;
@@ -1143,7 +1152,7 @@
      发现 ver.json.wb 与本页 WB_VER 不一致 → 带 _vr=时间戳 强制回源重载
      （_vr 是 sw.js 里的破缓存通道，绝不会被缓存）。
      以后每次发布工作台：改这里 WB_VER + 同步 ver.json 的 wb 键，客户电脑就会自己升级。 */
-  var WB_VER = "20261224d";
+  var WB_VER = "20261225a";
   (function wbVerWatch(){
     try{
       if (location.protocol === "file:") return;          // 本地双击打开不查
@@ -1182,7 +1191,7 @@
 </script>
 <script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
 <!-- 工作台外壳「隐藏 / 折叠」增强：左导航折叠 + 顶栏沉浸（专注模式）+ 快捷键 -->
-<script src="shell-mode.js?v=20261224b&h=a65f25fc"></script>
+<script src="shell-mode.js?v=20261225a&h=1ba54560"></script>
 <!-- 工作台 3D 立体图标库（顶栏 Logo + 左导航 9 枚彩色图标） -->
 </body>
 </html>
