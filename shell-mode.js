@@ -43,7 +43,10 @@
   /* ===================== 样式 ===================== */
   var CSS = [
   '/* ===== 工作台外壳「隐藏 / 折叠」（shell-mode.js 注入）===== */',
-  '.shell{position:relative;transition:margin-top .34s cubic-bezier(.22,1,.36,1);}',
+  /* ★ 2026-12-25：shell 不做 margin-top 过渡！原来逐帧改 shell 高度 = 每帧触发发货计划大表格
+     的 iframe resize（每帧 width/height 重算 + ResizeObserver + fitTextareas），慢机直接弹「页面无响应」。
+     改成一次到位：顶栏上滑是纯合成层动画，iframe 只在同一帧收一次 resize（宽高一起变）。 */
+  '.shell{position:relative;}',
   '/* ① 左导航折叠',
   '   ★ 性能要点（真实 Chrome 实测）：iframe「横向改宽」最贵 —— 每改一次内页要重排，',
   '     实测约 11ms/次；逐帧改宽会掉到 30fps。纵向改高很便宜（几毫秒）。',
@@ -81,16 +84,19 @@
   '.appbar{transition:transform .34s cubic-bezier(.22,1,.36,1);z-index:200;position:relative;}',
   'body.bar-hidden .appbar{transform:translateY(-100%);}',
   'body.bar-hidden .shell{margin-top:calc(-1 * var(--bar-h,65px));}',
+  /* ★ 2026-12-25：去掉毛玻璃 blur —— 大表格 iframe 上叠全宽毛玻璃在集显/远程桌面
+     会把渲染进程拖到「页面无响应」。纯色近白底 + 投影，视觉几乎一样，零合成开销。 */
   'body.bar-peek .appbar{transform:translateY(0);background:var(--ab-bg,rgba(252,252,253,.97));',
-  '  backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);',
   '  box-shadow:0 8px 22px rgba(15,23,42,.14);}',
   '/* ③ 顶栏收起时的唤出把手（右上角小蓝条） */',
-  '.bar-handle{position:fixed;top:0;right:20px;z-index:210;width:46px;height:5px;border-radius:0 0 7px 7px;',
+  '.bar-handle{position:fixed;top:0;right:20px;z-index:210;width:64px;height:12px;border-radius:0 0 9px 9px;',
   '  background:var(--brand,#1249FD);opacity:0;transform:translateY(-6px);cursor:pointer;',
   '  transition:opacity .22s ease,transform .22s cubic-bezier(.22,1,.36,1);}',
-  'body.bar-hidden .bar-handle{opacity:.72;transform:translateY(0);}',
+  'body.bar-hidden .bar-handle{opacity:.82;transform:translateY(0);}',
   'body.bar-hidden .bar-handle:hover{opacity:1;}',
-  'body.bar-peek .bar-handle{opacity:0;pointer-events:none;}',
+  /* ★ 2026-12-25：peek 时不能 pointer-events:none —— 鼠标移到把手必先触发 y<=6 的 peek，
+     一禁用把手就永远点不到（表现为「点右上蓝条没反应/卡死」）。保持可点，z-index 210 > appbar 200。 */
+  'body.bar-peek .bar-handle{opacity:0;}',
   '/* ④ 侧栏拉手：鼠标靠近侧栏才明显（用 transform 跟随，不触发重排） */',
   '.nav-grip{position:absolute;left:196px;top:50%;transform:translateY(-50%);z-index:60;width:16px;height:54px;',
   '  border-radius:9px;background:var(--card,#FCFCFD);border:1px solid var(--line);cursor:pointer;',
@@ -194,6 +200,28 @@
     try { root.style.setProperty('--bar-h', appbar.offsetHeight + 'px'); } catch (e) {}
   }
 
+  /* ★ 2026-12-25：告诉子页（发货计划表格）这次 iframe 尺寸变化来自外壳折叠/专注切换，
+     跳过耗时的全量 textarea 重测（200 行表格实测会阻塞 2.4 秒 → Chrome 弹「页面无响应」）。
+     标记保留 900ms：覆盖 340ms 动画 + 子页 160ms resize 去抖 + 余量；真实拖窗口不带标记，行为不变。 */
+  var frameResizeTimer = null;
+  function markFrameResize() {
+    var fs = doc.querySelectorAll('iframe.frame');
+    flagFrames(fs, true);
+    clearTimeout(frameResizeTimer);
+    frameResizeTimer = setTimeout(function () { flagFrames(fs, false); }, 3000);
+  }
+  function flagFrames(fs, on) {
+    for (var i = 0; i < fs.length; i++) {
+      try {
+        var fd = fs[i].contentDocument;
+        if (fd && fd.documentElement) {
+          if (on) fd.documentElement.setAttribute('data-shell-resize', '1');
+          else fd.documentElement.removeAttribute('data-shell-resize');
+        }
+      } catch (e) {}
+    }
+  }
+
   /* ===================== 状态 ===================== */
   function readState() {
     try {
@@ -232,6 +260,7 @@
   }
 
   function toggleNav() {
+    markFrameResize();
     state.nav = !state.nav;
     perfGuard(sidenav, 'clip-path');
     applyNav();
@@ -239,6 +268,7 @@
   }
 
   function toggleBar() {
+    markFrameResize();
     state.bar = !state.bar;
     perfGuard(appbar, 'transform');
     applyBar();
@@ -246,6 +276,7 @@
 
   /* 专注模式 = 顶栏隐藏 + 左导航折叠 */
   function toggleFocus() {
+    markFrameResize();
     var on = !(state.bar && state.nav);
     state.bar = on; state.nav = on;
     perfGuard(appbar, 'transform');
@@ -324,6 +355,8 @@
   function initPeek() {
     doc.addEventListener('mousemove', function (e) {
       if (!state.bar) return;
+      /* 鼠标在「展开把手」上时不触发 peek，否则把手立刻被顶栏盖住、点不到 */
+      if (e.target && e.target.id === 'barHandle') return;
       if (e.clientY <= 6) { showPeek(false); }
       else if (e.clientY > 86) { clearTimeout(peekTimer); hidePeek(); }
     }, { passive: true });
