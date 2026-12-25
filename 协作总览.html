@@ -154,12 +154,16 @@ body{
 .wb-side>.wb-sec>.bd{padding:4px 13px 12px;}
 
 /* ---------- 计划执行表（设计稿：表头分隔线 #F1F2F4，偶数行斑马 #F1F2F4 / 奇数行 #FCFCFD）---------- */
-.wb-table{width:100%;border-collapse:collapse;font-size:12px;}
+.wb-table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;}
+/* ★ 2026-12-25 列宽整改：客户列加宽（显示全客户名，不换行）、产品型号列缩短（过长用 … 省略）。
+   table-layout:fixed 让 colgroup 的宽度真正生效；
+   td 统一 nowrap + ellipsis，任何一列都不会再折行把行高撑开。 */
 .wb-table th{
   text-align:left;font-weight:700;color:#555968;font-size:11px;
   padding:8px 8px;border-bottom:1px solid #F1F2F4;white-space:nowrap;
 }
-.wb-table td{padding:13px 8px;border-bottom:1px solid #F1F2F4;vertical-align:middle;}
+.wb-table td{padding:13px 8px;border-bottom:1px solid #F1F2F4;vertical-align:middle;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .wb-table tbody tr:nth-child(even){background:#F1F2F4;}
 .wb-table tbody tr:nth-child(odd){background:#FCFCFD;}
 .wb-table tbody tr:hover{background:#EAF1FF;}
@@ -323,6 +327,11 @@ body{
         </div>
         <div style="overflow:auto;">
           <table class="wb-table">
+            <!-- ★ 2026-12-25 列宽占比：客户 12%（加宽，原按内容只有 67px 折行）、产品型号 19%（缩短，原被撑到 658px） -->
+            <colgroup>
+              <col style="width:14%"><col style="width:13%"><col style="width:20%"><col style="width:5%">
+              <col style="width:5%"><col style="width:12%"><col style="width:19%"><col style="width:12%">
+            </colgroup>
             <thead>
               <tr>
                 <th>单号</th><th>客户</th><th>产品型号</th><th>吨位</th>
@@ -392,6 +401,8 @@ body{
 
 <script src="scan-lib.js?v=20261216c&h=2cdadfd9"></script>
 <script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
+<!-- ★ 2026-12-25 协作总览页面版本号：配合 ver.json.ov 做「旧缓存长跑」自动升级 -->
+<script>var APP_VER = "20261225a";</script>
 <script>
 (function () {
   'use strict';
@@ -611,9 +622,9 @@ body{
         var car = r.cx ? '—' : (r.car ? '已签到' + (r.ct ? ' ' + fmtHM(r.ct) : '') : '未签到');
         var drv = r.by ? r.by : '—';
         html += '<tr>' +
-          '<td class="mono">' + esc(r.no || '—') + '</td>' +
-          '<td class="b">' + esc(r.customer) + '</td>' +
-          '<td class="mut">' + esc(models) + '</td>' +
+          '<td class="mono" title="' + esc(r.no || '—') + '">' + esc(r.no || '—') + '</td>' +
+          '<td class="b" title="' + esc(r.customer) + '">' + esc(r.customer) + '</td>' +
+          '<td class="mut" title="' + esc(models) + '">' + esc(models) + '</td>' +
           '<td class="ton">' + (r.ton ? r.ton.toFixed(1) : '—') + '</td>' +
           '<td class="mut">' + esc(r.logistics || '—') + '</td>' +
           '<td>' + esc(car) + '<span class="mut"> · ' + esc(drv) + '</span></td>' +
@@ -903,6 +914,13 @@ body{
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+
+  /* ★ 2026-12-25 版本自检（防旧缓存长跑）：本页长年开着不刷新时，
+     服务端可能已发新版；盯 ver.json.ov，不一致就带 _vr=时间戳 强制回源重载。
+     与发货计划页共用 ScanLib.verWatch 同一套实现。 */
+  try {
+    if (window.ScanLib && window.ScanLib.verWatch) window.ScanLib.verWatch({ field: 'ov', pageVer: APP_VER });
+  } catch (e) {}
 })();
 </script>
 </body>
