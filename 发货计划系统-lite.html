@@ -95,7 +95,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=c32369b4"></script>
 
-<script>var APP_VER="20261228g";/* 2026-12-25 工具栏单行化（缩小文字图标 + 统一 24px 齐平）→ bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
+<script>var APP_VER="20261228h";/* 2026-12-25 工具栏单行化（缩小文字图标 + 统一 24px 齐平）→ bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
    整页重载一遍 → 465KB 主文档+212KB supabase+115KB scan-lib 全部重下，慢机几分钟白屏。
    改成「版本真的变了才重载一次」破缓存；同版本反复打开直接走缓存秒开。
@@ -787,10 +787,11 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
   .tbl td select:active{transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(15,23,42,.12),0 1px 0 var(--tp-3d,#1AD2D5),0 2px 4px rgba(15,23,42,.12);}
   /* ★ 2026-12-28e：严格收在单元格内（原来 calc(100% + 20px) 左右各超线 10px，压到相邻列）；
      自绘箭头(appearance:none)让 Chrome 放开 10px 最小字号限制，长文案才能自动缩小完整显示 */
-  .tbl td.col-shippt select{display:block;width:100%;margin:0 auto;position:relative;z-index:2;border:1px solid rgba(148,163,184,.38);background-color:#ffffff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5L6 6l4.5-4.5' fill='none' stroke='%23475569' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;-webkit-appearance:none;appearance:none;font-size:10px;font-weight:700;letter-spacing:-.2px;color:#1f2328;height:28px;padding:2px 18px 2px 2px;text-align:center;text-align-last:center;outline:none;cursor:pointer;box-sizing:border-box;transition:transform .15s,box-shadow .15s,border-color .15s,background-color .15s;font-family:inherit;}
+  /* ★ 2026-12-28h：发货点彻底去掉彩色底色/青色 3D 底边，仅保留中性白底 + 灰阴影 + 五色文字区分 */
+  .tbl td.col-shippt select{display:block;width:100%;margin:0 auto;position:relative;z-index:2;border:1px solid rgba(148,163,184,.38);background-color:#ffffff;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.5L6 6l4.5-4.5' fill='none' stroke='%23475569' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;-webkit-appearance:none;appearance:none;font-size:10px;font-weight:700;letter-spacing:-.2px;color:#1f2328;height:28px;padding:2px 18px 2px 2px;text-align:center;text-align-last:center;outline:none;cursor:pointer;box-sizing:border-box;transition:transform .15s,box-shadow .15s,border-color .15s,background-color .15s;font-family:inherit;box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 1px 2px rgba(15,23,42,.08);}
 
-  .tbl td.col-shippt select:hover{border-color:rgba(37,99,235,.55);filter:brightness(1.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.98),inset 0 0 0 1px rgba(37,99,235,.18),0 2px 0 var(--tp-3d,#1AD2D5),0 4px 7px rgba(15,23,42,.12);}
-  .tbl td.col-shippt select:focus{border-color:var(--purple);background-color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.96),inset 0 0 0 2px rgba(37,99,235,.16),0 1px 0 var(--tp-3d,#1AD2D5);}
+  .tbl td.col-shippt select:hover{border-color:rgba(37,99,235,.55);filter:brightness(1.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.98),inset 0 0 0 1px rgba(37,99,235,.18),0 2px 5px rgba(15,23,42,.10);}
+  .tbl td.col-shippt select:focus{border-color:var(--purple);background-color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.96),inset 0 0 0 2px rgba(37,99,235,.16),0 1px 3px rgba(15,23,42,.10);}
 
   .tbl td.col-shippt select option{text-align:center;}
 
@@ -2032,7 +2033,7 @@ html.shipm.showmore [data-mm-rec="1"]{display:block!important;}
 </script>
 <script src="brand.js?v=8&h=86a749a5"></script>
 
-<script src="theme-palette.js?v=20261228g&h=b8a6ee45"></script>
+<script src="theme-palette.js?v=20261228h&h=4da90ecc"></script>
 </body>
 
 </html>
