@@ -1729,6 +1729,11 @@ window.addEventListener("resize", syncTopbarOffset);
 
 window.addEventListener("load", syncTopbarOffset);
 
+// ★ 2026-12-28e：窗口/iframe 宽度变化后重测发货点等下拉文字，必要时自动缩小字号
+window.addEventListener("resize", ()=>{ try{ autoFitSelectText(); }catch(e){} });
+
+window.addEventListener("load", ()=>{ try{ autoFitSelectText(); }catch(e){} });
+
 // 窗口尺寸变了 → 列宽跟着变，已算好的 textarea 高度不再适用（长文本会被截断）→ 去抖后全量重测
 
 let __rszT=0;
@@ -1808,6 +1813,61 @@ function syncShipptColors(root){
     if(sel.dataset.pt!==v) sel.dataset.pt=v;
 
   });
+
+  autoFitSelectText(root);
+
+}
+
+/* ★ 2026-12-28e：表格下拉（发货点等）选中文字超出可用宽度时自动逐级缩小字号，
+   保证「南区4号车间」这类长文案完整显示、不被原生箭头裁掉，也不越出单元格。
+   CSS 基准 10px，每次先归位再量，最低 7px；不改动单元格宽度与配色。 */
+function autoFitSelectText(root){
+
+  try{
+
+    const cv=autoFitSelectText._cv||(autoFitSelectText._cv=document.createElement("canvas").getContext("2d"));
+
+    (root||document).querySelectorAll('.tbl td select').forEach(sel=>{
+
+      sel.style.fontSize="";
+
+      const opt=sel.options[sel.selectedIndex];
+
+      const txt=((opt&&opt.text)||sel.value||"").trim();
+
+      if(!txt||txt==="/") return;
+
+      const cs=getComputedStyle(sel);
+
+      const avail=sel.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)-2; // 自绘箭头已占 padding-right，再留 2px 呼吸边距
+
+      if(avail<=0) return;
+
+      let sz=parseFloat(cs.fontSize)||10;
+
+      cv.font=cs.fontWeight+" "+sz+"px "+cs.fontFamily;
+
+      if(cv.measureText(txt).width+2<=avail) return;
+
+      const base=sz;
+
+      for(let k=0;k<8&&sz>7;k++){
+
+        sz=Math.max(7,sz-0.5);
+
+        cv.font=cs.fontWeight+" "+sz+"px "+cs.fontFamily;
+
+        if(cv.measureText(txt).width+2<=avail) break;
+
+      }
+
+      sel.style.fontSize=sz+"px";
+
+      sel.title=sz<base?(txt+"（发货点）"):"发货点";
+
+    });
+
+  }catch(e){}
 
 }
 
