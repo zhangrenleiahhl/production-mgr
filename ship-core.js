@@ -6677,9 +6677,10 @@ function applyFilter(){
 
     if(match){
 
-      // 匹配即显示：同时清除筛选隐藏与折叠隐藏，让被折叠/隐藏的计划也能被筛出来
-
-      tr.classList.remove("filter-hidden","date-fold-hidden");
+      // 匹配即显示：有筛选时穿透显示（同时清筛选隐藏与折叠隐藏）；
+      // 无筛选时折叠交回 foldByDate 管理，不误清 date-fold-hidden（否则清除筛选后折叠显示与状态分叉）。
+      if(active) tr.classList.remove("filter-hidden","date-fold-hidden");
+      else tr.classList.remove("filter-hidden");
 
       shown++;
 
@@ -6728,6 +6729,10 @@ function clearFilter(){
   $("filterDate").value="";
 
   applyFilter();
+
+  /* ★ 2026-12-28f：清除筛选后折叠恢复会让页面高度骤减、滚动条被夹到顶部；
+     改为与刷新一致的自动定位（明天分组居中），不再跳到最前面。 */
+  try{ locateShipDay(true); }catch(e){}
 
 }
 
