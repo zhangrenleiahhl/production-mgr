@@ -46,8 +46,8 @@ body{
   border:1px solid var(--tp-line);background:var(--tp-card);color:var(--tp-txt);
   border-radius:999px;height:40px;padding:0 20px;font-size:13px;font-weight:700;cursor:pointer;
   transition:.15s;white-space:nowrap;font-family:inherit;
-  /* 设计稿次级按钮：纯白胶囊 + 双层投影（dy3/blur0.5 硬边 + dy7/blur5 柔边） */
-  box-shadow:0 3px 1px rgba(29,32,42,.36),0 7px 10px rgba(29,32,42,.16);
+  /* ★ 2026-12-28d：全站 3D 按钮统一底红（dy3 朱红硬边 + dy7 柔边） */
+  box-shadow:0 3px 0 var(--tp-accent,#C22B1E),0 7px 10px rgba(29,32,42,.16);
 }
 .wb-btn:hover{border-color:var(--tp-brand);color:var(--tp-brand);}
 /* 主按钮：设计稿 3D 立体胶囊（逐像素对齐 Ardot 导出 SVG）
@@ -62,7 +62,7 @@ body{
     var(--tp-accent,#C22B1E) 100%);
   border:none;color:#fff;position:relative;
   box-shadow:
-    0 3px 1px rgba(29,32,42,.36),
+    0 3px 0 var(--tp-accent,#C22B1E),
     0 7px 10px rgba(29,32,42,.16);
 }
 .wb-btn.primary::after{
@@ -70,7 +70,7 @@ body{
   border:1px solid rgba(252,252,253,.55);
 }
 .wb-btn.primary:hover{color:#fff;filter:brightness(1.04);}
-.wb-btn.primary:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(29,32,42,.36),0 3px 8px rgba(29,32,42,.24);}
+.wb-btn.primary:active{transform:translateY(2px);box-shadow:0 1px 0 var(--tp-accent,#C22B1E),0 3px 8px rgba(194,43,30,.24);}
 
 /* ---------- KPI 卡（设计稿：3px 顶部彩条 + 大数字 + 迷你折线）---------- */
 .wb-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(12px,1vw,20px);margin-bottom:clamp(16px,1.5vw,24px);}
@@ -129,14 +129,14 @@ body{
 .wb-card .hd .tag.pick{
   background:var(--tp-card,#FFFFFF);color:#1D202A;font-size:11px;font-weight:700;
   border-radius:999px;padding:6px 12px;border:1px solid var(--tp-line);
-  box-shadow:0 3px 1px rgba(29,32,42,.24),0 7px 10px rgba(29,32,42,.12);
+  box-shadow:0 3px 0 var(--tp-accent,#C22B1E),0 7px 10px rgba(29,32,42,.12);
 }
 /* 设计稿「下一页」是蓝色 3D 主按钮，「上一页」是白色次级按钮 */
 .wb-mini.next{
   background:linear-gradient(180deg,var(--tp-brand) 0%,var(--tp-brand) 62%,
              var(--tp-brand-d) 84%,var(--tp-accent,#C22B1E) 100%);
   border:none;color:#fff;position:relative;
-  box-shadow:0 3px 1px rgba(29,32,42,.36),0 7px 10px rgba(29,32,42,.16);
+  box-shadow:0 3px 0 var(--tp-accent,#C22B1E),0 7px 10px rgba(194,43,30,.2);
 }
 .wb-mini.next::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
@@ -194,7 +194,7 @@ body{
 .wb-mini.pick{
   border-radius:999px;padding:6px 13px;font-size:11px;font-weight:700;color:#1D202A;
   border:1px solid var(--tp-line);
-  box-shadow:0 3px 1px rgba(29,32,42,.24),0 7px 10px rgba(29,32,42,.12);
+  box-shadow:0 3px 0 var(--tp-accent,#C22B1E),0 7px 10px rgba(29,32,42,.12);
 }
 .wb-mini.pick:not(:disabled):hover{color:var(--tp-brand);border-color:var(--tp-brand);}
 .wb-mini:not(:disabled):hover{border-color:var(--tp-brand);color:var(--tp-brand);}
@@ -400,9 +400,9 @@ body{
 </div>
 
 <script src="scan-lib.js?v=20261216c&h=2cdadfd9"></script>
-<script src="theme-palette.js?v=20261223c&h=d2889a7a"></script>
+<script src="theme-palette.js?v=20261228d&h=604d6ae8"></script>
 <!-- ★ 2026-12-25 协作总览页面版本号：配合 ver.json.ov 做「旧缓存长跑」自动升级 -->
-<script>var APP_VER = "20261225a";</script>
+<script>var APP_VER = "20261228d";</script>
 <script>
 (function () {
   'use strict';
