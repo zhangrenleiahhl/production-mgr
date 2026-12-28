@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  var VER = '20261223b';
+  var VER = '20261228d';
   var KEY = 'theme_palette_v1';
   var DEFAULT_ID = '12';
   var STYLE_ID = 'theme-palette-vars';
@@ -130,8 +130,9 @@
          这条 button.primary{background:...!important} 会把渐变拍平成纯色块（实测 bgImage=none），
          3D 效果全丢。协作总览本来就在用语义变量、主题色天然跟随，无需再被 !important 覆盖 →
          用 :not(.wb-btn) 排除。旧页面（viewer/发货计划/物料库/皮肤/账号）的 .btn-primary 照旧覆盖。 */
-      s += '.btn-primary,button.primary:not(.wb-btn){background:' + b + '!important;border-color:' + b + '!important;color:#fff!important;}';
-      s += '.btn-primary:hover{background:' + bd + '!important;border-color:' + bd + '!important;}';
+      /* ★ 2026-12-28d：主按钮统一「蓝→朱红」底红渐变，与协作总览设计稿 .wb-btn.primary 一致 */
+      s += '.btn-primary:not(.wb-btn),button.primary:not(.wb-btn){background:linear-gradient(180deg,' + b + ' 0%,' + b + ' 62%,' + bd + ' 84%,var(--tp-accent,' + ac + ') 100%)!important;border-color:' + b + '!important;color:#fff!important;}';
+      s += '.btn-primary:not(.wb-btn):hover,button.primary:not(.wb-btn):hover{background:linear-gradient(180deg,' + b + ' 0%,' + b + ' 58%,' + bd + ' 82%,var(--tp-accent,' + ac + ') 100%)!important;border-color:' + bd + '!important;}';
       s += '.btn-ghost{color:' + b + '!important;border-color:' + b + '!important;}';
       s += '.tbl thead th,table.wtbl thead th{background:' + b + '!important;}';
       s += '.card h2::before{background:' + b + '!important;}';
@@ -152,14 +153,17 @@
       s += '.bbtn:hover{background:' + shSoft + ';}';
       s += '.skel{background:' + cd + ';}';
     }
-    /* ★ 2026-12-23 全站按钮 3D 圆润 + 标题统一加粗（暗屏页不套；协作总览设计稿 .wb-btn 已有 3D 不覆盖） */
+    /* ★ 2026-12-28d 全站 3D 按钮统一加「底红」挤出边（对齐协作总览「+ 新增发货计划」）：
+       3px 硬边取 --tp-accent（默认主题=朱红 #C22B1E），主按钮再叠蓝→朱红渐变底带；
+       暗屏页不套；协作总览设计稿 .wb-btn 已有独立 3D 规则，在 .wb-btn 内同步改。 */
     if (!isDarkScreen()) {
       var _btn = 'button:not(.wb-btn):not(.tp-btn):not(.tp-x):not(.tp-card):not(.tp-reset):not(.fold-btn),.btn:not(.wb-btn),.bbtn:not(.wb-btn),.tab:not(.wb-btn)';
-      s += _btn + '{border-radius:11px!important;box-shadow:0 3px 0 rgba(15,23,42,.20),0 6px 12px rgba(15,23,42,.13);transition:transform .12s,box-shadow .12s,background-color .15s;}';
-      s += _btn + ':hover{transform:translateY(-1px);box-shadow:0 4px 0 rgba(15,23,42,.20),0 8px 14px rgba(15,23,42,.16);}';
-      s += _btn + ':active{transform:translateY(2px);box-shadow:0 1px 0 rgba(15,23,42,.20),0 2px 4px rgba(15,23,42,.12);}';
-      s += '.btn-primary:not(.wb-btn),button.primary:not(.wb-btn){box-shadow:0 3px 0 var(--tp-brand-d,' + bd + '),0 6px 12px rgba(18,73,253,.26)!important;}';
-      s += '.copy-code,.del-x,.ins-x{border-radius:6px!important;box-shadow:0 2px 0 rgba(15,23,42,.22),0 3px 6px rgba(15,23,42,.14);}';
+      var _red = 'var(--tp-accent,' + ac + ')';
+      s += _btn + '{border-radius:11px!important;box-shadow:0 3px 0 ' + _red + ',0 6px 12px rgba(15,23,42,.13);transition:transform .12s,box-shadow .12s,background-color .15s;}';
+      s += _btn + ':hover{transform:translateY(-1px);box-shadow:0 4px 0 ' + _red + ',0 8px 14px rgba(15,23,42,.16);}';
+      s += _btn + ':active{transform:translateY(2px);box-shadow:0 1px 0 ' + _red + ',0 2px 4px rgba(15,23,42,.12);}';
+      s += '.btn-primary:not(.wb-btn),button.primary:not(.wb-btn){box-shadow:0 3px 0 ' + _red + ',0 6px 12px rgba(194,43,30,.26)!important;}';
+      s += '.copy-code,.del-x,.ins-x{border-radius:6px!important;box-shadow:0 2px 0 ' + _red + ',0 3px 6px rgba(15,23,42,.14);}';
       s += 'h1,h2,h3,h4,.doc-head .t,.card h2,.card .hd,.wb-card .hd,.topbar .title,.appbar .brand,.tbl thead th{font-weight:800!important;}';
     }
     return s;
@@ -185,7 +189,7 @@
     var st = document.createElement('style');
     st.id = 'tp-ui-css';
     st.textContent =
-      '.tp-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ab-line,#FCFCFD);border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;background:var(--ab-card,#FCFCFD);color:var(--ab-fg,#1249FD);white-space:nowrap;flex:0 0 auto;transition:.16s;box-shadow:0 3px 1px rgba(71,75,87,.36),0 7px 10px rgba(71,75,87,.16);}' +
+      '.tp-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ab-line,#FCFCFD);border-radius:12px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;background:var(--ab-card,#FCFCFD);color:var(--ab-fg,#1249FD);white-space:nowrap;flex:0 0 auto;transition:.16s;box-shadow:0 3px 0 var(--tp-accent,#C22B1E),0 7px 10px rgba(71,75,87,.16);}' +
       '.tp-btn:hover{filter:brightness(.97);}' +
       '.tp-btn .wbi{display:block;}' +
       /* 非顶栏页（子页单独打开时）沿用浅色样式 —— 注意：注释行末尾不能带 "+"，
