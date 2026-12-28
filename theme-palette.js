@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  var VER = '20261228e';
+  var VER = '20261228f';
   var KEY = 'theme_palette_v1';
   var DEFAULT_ID = '12';
   var STYLE_ID = 'theme-palette-vars';
