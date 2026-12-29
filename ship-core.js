@@ -4091,6 +4091,11 @@ let __bootPending=true, __bootSyncDone=false;   /* 只在顶层同步启动阶�
 
 function fitTextareas(force, only){
 
+  /* ★ 2026-12-29c：删除行等「纯结构变更」（行内容/列宽都没变）时跳过全表量高。
+     849 行 / 5094 textarea 实测一次全量 fitTextareas ≈ 576ms，点「删除」后主线程阻塞、
+     表现为「点半天没反应」。textarea 高度只由自身文字决定，删行不改变任何文字，无需重测。 */
+  if(document.documentElement.hasAttribute("data-skip-fit")) return;
+
   if(__bootPending && !__bootSyncDone && !only) return;
 
   // ★ only（2026-11-06）：只测传入的 textarea。撤销/恢复时新行只有几个格，
@@ -4855,6 +4860,11 @@ async function delRow(tr){
 
   const data=collectRowData(tr);
 
+  /* ★ 2026-12-29c：删行不改任何单元格文字，跳过全表 textarea 量高（849 行省 ≈576ms）。
+     标记在本轮同步任务结束后自动清除（即使中途异常也不会残留）。 */
+  document.documentElement.setAttribute("data-skip-fit","1");
+  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
+
   tr.remove();
 
 
@@ -4957,6 +4967,8 @@ async function cleanEmptyRows(){
 
   const positions=blanks.map(tr=>({data:collectRowData(tr), atIndex:list.indexOf(tr)}));
 
+  document.documentElement.setAttribute("data-skip-fit","1");
+  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
   blanks.forEach(tr=>tr.remove());
 
 
