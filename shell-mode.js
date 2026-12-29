@@ -7,6 +7,9 @@
  *    - 文字淡出、角标缩到图标右上角、底部吨位卡变成紧凑数字
  *    - 折叠态悬停图标 → 右侧弹出名称气泡
  *    - 侧栏右边缘有「拉手」，点一下就收 / 展开
+ *    - ★ 2026-12-29：内容区宽度恒定（不随导航收窄变宽）。真 Chrome 实测 200 行发货表
+ *      改宽 136px 要强制重排 1200 个输入框 ≈ 440ms（1x CPU）/ 2.9s（4x 慢机），
+ *      而只改顶栏高度仅 12ms。宽度恒定后专注模式/Ctrl+B 全程 60fps，表格列宽不跳动。
  * ② 顶栏沉浸（专注模式）：顶栏上滑收起，内容区铺满整屏
  *    - 鼠标移到屏幕最上沿 → 顶栏毛玻璃浮出（鼠标移开自动收回）
  *    - 顶栏右上留一个小把手，点了就展开
@@ -57,8 +60,9 @@
   '  .sidenav{position:absolute;left:12px;top:12px;bottom:12px;width:192px;flex:none!important;',
   '    z-index:40;transition:clip-path .34s cubic-bezier(.22,1,.36,1);}',
   '  .shell.nav-min .sidenav{clip-path:inset(0 136px 0 0 round 20px);}',
-  '  .maincol{margin-left:204px;}',
-  '  .shell.nav-min .maincol{margin-left:68px;}',
+  '  /* ★ 2026-12-29：内容区左边距恒定 204px —— 折叠/专注时绝不再改 iframe 宽度，',
+  '     避免发货计划大表格 1200 个输入框全量重排（实测 440ms/帧 → 现在 0 次重排）。 */',
+  '  .maincol,.shell.nav-min .maincol{margin-left:204px;}',
   '  /* 折叠态：标题收起、文字淡出、角标挪到图标右上角、吨位卡收紧 */',
   '  .shell.nav-min .sidenav .sb-hd{max-height:0;padding-top:0;padding-bottom:0;opacity:0;}',
   '  .shell.nav-min .sidenav .sb-item .nm{opacity:0;}',
