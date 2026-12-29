@@ -94,7 +94,7 @@ setTimeout(function(){
 
   <script src="staff-admin.js?v=20260924a&h=c32369b4"></script>
 
-<script>var APP_VER="20261228h";/* 2026-12-25 工具栏单行化（缩小文字图标 + 统一 24px 齐平）→ bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
+<script>var APP_VER="20261229c";/* 2026-12-25 工具栏单行化（缩小文字图标 + 统一 24px 齐平）→ bump */(function(){var q=location.search;if(/[?&]_s=/.test(q))return;/* ★ 2026-11-09 性能：外壳已带会话戳，不再 location.replace 二次加载整页 */
 /* ★ 2026-12-11 修「收藏夹直接打开要几分钟」：原逻辑每次从收藏夹打开（URL 无 _t=）都 location.replace
    整页重载一遍 → 465KB 主文档+212KB supabase+115KB scan-lib 全部重下，慢机几分钟白屏。
    改成「版本真的变了才重载一次」破缓存；同版本反复打开直接走缓存秒开。
@@ -1139,8 +1139,12 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* 多送达方选择弹窗 · 淡蓝半透明 + 背景模糊（与全站 SL.uiConfirm 同一套观感） */
 
-  .modal-overlay{position:fixed;inset:0;background:rgba(18,40,82,.46);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;
-    -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);animation:mdlFade .18s ease-out;}
+  .modal-overlay{position:fixed;inset:0;background:rgba(18,40,82,.52);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;
+    animation:mdlFade .18s ease-out;}
+  /* ★ 2026-12-29c：确认弹窗遮罩去掉全屏毛玻璃 —— 849 行大表上 blur(4px) 让弹窗出现
+     从 1.36s 拖到 3.99s，点「删除」后更久，表现为「点半天没反应」。
+     用更高特异性覆盖 scan-lib.js 运行时注入的 .smkcf-mask，纯色半透明 + 弹窗投影，视觉几乎一致。 */
+  body .smkcf-mask{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(18,40,82,.52);}
 
   .modal-box{background:linear-gradient(180deg,#ffffff,#f1f7ff);border:1px solid #d6e6fb;border-radius:22px;
     box-shadow:0 24px 60px rgba(28,86,190,.26),0 2px 8px rgba(28,86,190,.10);
@@ -1323,7 +1327,7 @@ if(!q.includes("_t="+APP_VER)&&!location.hash.includes("no_reload")){
 
   /* ===== 发货进度看板 UI v3（2026-10-23 深色主题 + 字号调大）===== */
 
-  .prog-mask{background:rgba(5,10,20,.62);backdrop-filter:blur(6px);color-scheme:dark;
+  .prog-mask{background:rgba(5,10,20,.68);color-scheme:dark;
 
     font-family:"HarmonyOS Sans SC","MiSans","PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;}
 
@@ -5975,6 +5979,11 @@ let __bootPending=true, __bootSyncDone=false;   /* 只在顶层同步启动阶�
 
 function fitTextareas(force, only){
 
+  /* ★ 2026-12-29c：删除行等「纯结构变更」（行内容/列宽都没变）时跳过全表量高。
+     849 行 / 5094 textarea 实测一次全量 fitTextareas ≈ 576ms，点「删除」后主线程阻塞、
+     表现为「点半天没反应」。textarea 高度只由自身文字决定，删行不改变任何文字，无需重测。 */
+  if(document.documentElement.hasAttribute("data-skip-fit")) return;
+
   if(__bootPending && !__bootSyncDone && !only) return;
 
   // ★ only（2026-11-06）：只测传入的 textarea。撤销/恢复时新行只有几个格，
@@ -6739,6 +6748,11 @@ async function delRow(tr){
 
   const data=collectRowData(tr);
 
+  /* ★ 2026-12-29c：删行不改任何单元格文字，跳过全表 textarea 量高（849 行省 ≈576ms）。
+     标记在本轮同步任务结束后自动清除（即使中途异常也不会残留）。 */
+  document.documentElement.setAttribute("data-skip-fit","1");
+  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
+
   tr.remove();
 
 
@@ -6841,6 +6855,8 @@ async function cleanEmptyRows(){
 
   const positions=blanks.map(tr=>({data:collectRowData(tr), atIndex:list.indexOf(tr)}));
 
+  document.documentElement.setAttribute("data-skip-fit","1");
+  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
   blanks.forEach(tr=>tr.remove());
 
 
