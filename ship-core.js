@@ -4860,24 +4860,23 @@ async function delRow(tr){
 
   const data=collectRowData(tr);
 
-  /* ★ 2026-12-29c：删行不改任何单元格文字，跳过全表 textarea 量高（849 行省 ≈576ms）。
-     标记在本轮同步任务结束后自动清除（即使中途异常也不会残留）。 */
-  document.documentElement.setAttribute("data-skip-fit","1");
-  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
-
+  /* ★ 2026-12-29d：点击路径只做「立刻看得见」的事 —— 行马上消失、提示马上出，
+     全表重活（重编号/重算/合并单元格/写盘）挪到空闲时段异步跑。
+     实测：849 行真实数据在 10 倍慢的办公机上，这堆重活要 3~4 秒，全同步跑就是「点半天没反应」。 */
   tr.remove();
-
-
-
-
-
-  reindex(); recalc();
-
-  carFixAll(); mergeCustomerCells();    // ★ 无条件重建：车号没变时也清残留合并格
-
-  saveDraftNow(); updateCheckAll(); updateUndoBtn();
-
   toast("已删除 1 行，可点「撤回」恢复");
+
+
+
+
+
+  scheduleHeavy(function(){
+    reindex(); recalc();
+    carFixAll(); mergeCustomerCells();    // ★ 无条件重建：车号没变时也清残留合并格
+    updateCheckAll(); updateUndoBtn();
+    try{ fitTextareas(false, [...$("tbody").querySelectorAll('textarea[data-f="customer"]')]); }catch(e){}
+    saveDraftNow();
+  });
 
 }
 
@@ -4967,17 +4966,23 @@ async function cleanEmptyRows(){
 
   const positions=blanks.map(tr=>({data:collectRowData(tr), atIndex:list.indexOf(tr)}));
 
-  document.documentElement.setAttribute("data-skip-fit","1");
-  setTimeout(function(){ document.documentElement.removeAttribute("data-skip-fit"); }, 0);
   blanks.forEach(tr=>tr.remove());
-
-
-
-
-
-  reindex(); recalc(); fitTextareas(); saveDraftNow(); updateCheckAll(); updateUndoBtn();
-
   toast(`已删除 ${blanks.length} 行空白行，可点「撤回」恢复`);
+
+  /* ★ 2026-12-29d：同上 —— 全表重活异步，别挡住用户 */
+  scheduleHeavy(function(){
+    reindex(); recalc();
+    carFixAll(); mergeCustomerCells();
+    updateCheckAll(); updateUndoBtn();
+    try{ fitTextareas(); }catch(e){}
+    saveDraftNow();
+  });
+
+
+
+
+
+
 
 }
 
@@ -5058,18 +5063,20 @@ function delCheckedRows(){
     const positions=sel.map(tr=>({data:collectRowData(tr), atIndex:list.indexOf(tr)}));   // 先记位置，再删
 
     sel.forEach(tr=>tr.remove());
-
-
-
-
-
-    reindex(); recalc();
-
-    carFixAll(); mergeCustomerCells();    // ★ 无条件重建：车号没变时也清残留合并格
-
-    fitTextareas(); saveDraftNow(); updateCheckAll(); updateUndoBtn();
-
     toast("已删除 "+sel.length+" 行，可点「撤回」恢复");
+
+
+
+
+
+    /* ★ 2026-12-29d：同上 —— 全表重活异步，别挡住用户 */
+    scheduleHeavy(function(){
+      reindex(); recalc();
+      carFixAll(); mergeCustomerCells();    // ★ 无条件重建：车号没变时也清残留合并格
+      updateCheckAll(); updateUndoBtn();
+      try{ fitTextareas(); }catch(e){}
+      saveDraftNow();
+    });
 
   };
 
@@ -6048,7 +6055,21 @@ function mergeCustomerCells(){
 
   }
 
-  fitTextareas();
+  /* ★★ 2026-12-29d：合并后原本要**全表**重测 textarea 高度（849 行 ≈ 5094 个格子）。
+     慢机上光这一步就要 2~3 秒 —— 而且它藏在 merge 里，页面一打开 / 打个字 / 折叠一下
+     就会触发，用户点任何东西都是「半天没反应」。
+     现在：只登记真正受合并影响的 2 列（客户名 / 备注），空闲时段再测；
+     点击路径不再被全表量高挡住，框高晚一帧到位，肉眼无感。 */
+  try{
+    const __affTas=$("tbody").querySelectorAll('textarea[data-f="customer"],textarea[data-f="remark"]');
+    for(let i=0;i<__affTas.length;i++){
+      const ta=__affTas[i];
+      if(!ta.style.height) ta.style.height="26px";
+      ta._fitVal=undefined;      // 标记为待重测
+      _fitSoonTas.push(ta);
+    }
+    scheduleFitIdle();
+  }catch(e){}
 
   // 记录本轮每行的「车组上下文」：下一轮若这一行换了车，就知道它的值是不是继承来的
 
@@ -7085,6 +7106,25 @@ function saveDraft(){
 
   _draftTimer=setTimeout(()=>{ _draftTimer=0; if(_draftDirty){ _draftDirty=false; writeDraftNow(); } }, 250);
 
+}
+
+/* ★★ 2026-12-29d：慢机不卡死 —— 全表「重活」统一调度器
+   大表（849 行 ≈ 1.3 万个输入框）里，任何全表动作（重编号 / 重算 / 合并单元格 / 写盘）
+   在办公机（比本机慢 8~12 倍）要 2~4 秒。之前这些全部同步跑在点击回调里，
+   用户看到的就是「点半天没反应」——弹窗关不掉、按钮按下去没回音。
+   现在：点击路径只做「立刻看得见」的小动作（移除那一行 + 立刻出提示），
+   全表重活丢到空闲时段异步跑；慢机上照样会算，但绝不再挡住用户点下一次。 */
+let __heavyTimer=0, __heavyFns=[];
+function scheduleHeavy(fn){
+  __heavyFns.push(fn);
+  if(__heavyTimer) return;
+  const run=()=>{
+    __heavyTimer=0;
+    const fns=__heavyFns; __heavyFns=[];
+    for(let i=0;i<fns.length;i++){ try{ fns[i](); }catch(e){ try{ console.error(e); }catch(_){} } }
+  };
+  if(window.requestIdleCallback) window.requestIdleCallback(run,{timeout:600});
+  else setTimeout(run,16);
 }
 
 function saveDraftNow(){ _draftDirty=false; clearTimeout(_draftTimer); _draftTimer=0; writeDraftNow(); }
@@ -9546,6 +9586,23 @@ updateDbStatus();
 
 if(!DB.length) toast("提示：物料库为空，请先到「物料数据库」页导入");
 
+/* ★★ 2026-12-29f：大表加载提示 —— 慢机上铺 849 行（≈1.3 万个控件）要十几秒，
+   这期间用户点哪儿都没回音，看起来就像"死机"。给一条明确提示，
+   铺完自动消失 —— 用户知道在加载，就不会以为系统卡死。 */
+(function(){
+  try{
+    const _d=loadDraft();
+    const _n=((_d&&_d.rows)||[]).length;
+    if(_n<200) return;
+    const el=document.createElement("div");
+    el.id="__bootTip";
+    el.textContent="正在加载 "+_n+" 行数据，请稍候…";
+    el.style.cssText="position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;background:rgba(15,23,42,.9);color:#fff;font-size:12px;line-height:1.4;padding:7px 16px;border-radius:9px;box-shadow:0 6px 20px rgba(0,0,0,.28);pointer-events:none";
+    document.body.appendChild(el);
+    setTimeout(function(){ try{ el.remove(); }catch(e){} }, 40000);   // 兜底：最迟 40 秒消失
+  }catch(e){}
+})();
+
 const _draft=loadDraft();
 
 if(_draft && ((_draft.rows||[]).length || _draft.date)){
@@ -9571,6 +9628,7 @@ if(_draft && ((_draft.rows||[]).length || _draft.date)){
   addRow(); addRow();
 
 }
+
 
 // ★ 旧数据一次性修复（2026-09-20）：更早的版本把「第几车」按发货日期全局累计、
 
@@ -9614,7 +9672,9 @@ __bootSyncDone=true;   /* 顶层同步启动流程结束：此后任何 fitTexta
 
   function bootFitStep(){
 
-    const _end=Math.min(_bootI+30,_bootTas.length);
+    /* ★ 2026-12-29f：每批 30 → 15 格。慢机上单批量高要 50~100ms，
+       15 格一批约 25~50ms，用户在这期间点任何东西都不会被整段卡住。 */
+    const _end=Math.min(_bootI+15,_bootTas.length);
 
     try{ fitTextareas(false, _bootTas.slice(_bootI,_end)); }catch(e){}
 
@@ -9622,13 +9682,18 @@ __bootSyncDone=true;   /* 顶层同步启动流程结束：此后任何 fitTexta
 
     if(_bootI<_bootTas.length) RIC(bootFitStep,{timeout:200});
 
-    else { window.__bootFitPending=false; try{ locateShipDay(); }catch(e){} }
+    else {
+      window.__bootFitPending=false;
+      try{ const _bt=document.getElementById("__bootTip"); if(_bt) _bt.remove(); }catch(e){}
+      try{ locateShipDay(); }catch(e){}
+    }
 
   }
 
   RIC(bootFitStep,{timeout:200});
 
 });
+
 
 // 计划员：首次设置无需密码，设置后自动锁定；再次修改需输入密码 123456
 
