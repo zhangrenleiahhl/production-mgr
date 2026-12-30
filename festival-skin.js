@@ -1169,8 +1169,21 @@ var ALMANAC = {
 
   /* ---------- 启动 ---------- */
   function boot() {
-    /* iframe 内不画：外壳页统一显示一次，避免重复浮层 */
-    try { if (window.top !== window.self) return; } catch (e) { return; }
+    /* iframe 内不画浮层：外壳页统一显示一次，避免重复浮层。
+       ★ 2026-12-30：但顶栏 .fs-note（农历日期/节日语录）必须照常填 ——
+       工作台外壳里两个大屏都是 iframe 加载的，之前 iframe 直接 return，
+       导致「农历冬月廿二」这格永远只剩空壳（有边框、没文字）。
+       这里只同步语录文本：不建皮肤浮层、不读云端、不发任何网络请求。 */
+    try {
+      if (window.top !== window.self) {
+        var syncNoteInFrame = function () {
+          try { syncNote(pick(todayK()), todayK()); } catch (e) {}
+        };
+        syncNoteInFrame();
+        setInterval(syncNoteInFrame, 5 * 60 * 1000);   /* 跨零点自动换成当天语录 */
+        return;
+      }
+    } catch (e) { return; }
     refresh(true);
     syncCloud();
     /* 每 5 分钟检查跨零点 + 云端设置（只读一条几十字节的记录） */
