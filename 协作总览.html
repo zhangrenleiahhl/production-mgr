@@ -376,7 +376,7 @@ body{
         <div class="wb-sec">
           <div class="hd">
             <h2><i></i>实时协同动态</h2>
-            <span class="tag live" id="wbFeedTag"><span class="ldot"></span>—</span>
+            <span class="tag live" id="wbFeedTag"><span class="ldot"></span>— 人在线</span>
           </div>
           <div class="bd"><div class="wb-feed" id="wbFeed"></div></div>
         </div>
@@ -401,8 +401,10 @@ body{
 
 <script src="scan-lib.js?v=20261216c&h=2cdadfd9"></script>
 <script src="theme-palette.js?v=20261228h&h=4da90ecc"></script>
+<!-- 在线人数显示：外壳联网，本页（iframe）只读本机缓存，绝不重复发请求 -->
+<script src="presence.js?v=20261231a&h=d0e862c9" defer></script>
 <!-- ★ 2026-12-25 协作总览页面版本号：配合 ver.json.ov 做「旧缓存长跑」自动升级 -->
-<script>var APP_VER = "20261228h";</script>
+<script>var APP_VER = "20261231a";</script>
 <script>
 (function () {
   'use strict';
@@ -674,7 +676,7 @@ body{
           '</span></div>';
       }).join('');
     }
-    document.getElementById('wbFeedTag').innerHTML = '<span class="ldot"></span>' + evs.length + ' 条动态';
+    /* 设计稿这里显示「● N 人在线」（由 presence.js 维护），不再显示动态条数 */
   }
   function statusName(r) {
     var s = Math.min(3, r.s || 0);
@@ -891,6 +893,7 @@ body{
     document.getElementById('wbLoading').style.display = 'none';
     document.getElementById('wbRoot').style.display = '';
     render();
+    if (window.OnlinePresence) window.OnlinePresence.bind(document.getElementById('wbFeedTag'));
     /* 数据变了（云端同步落地 / 别的页面改了）就跟着刷新 */
     window.addEventListener('storage', function (e) {
       if (!e) return;
